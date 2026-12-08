@@ -4,7 +4,7 @@
 > Repair scheduling errors while preserving task IDs, completed evidence and approved scope.
 > Task state/evidence is authoritative here; TASKS links here and holds backlog/inbox.
 
-**Progress:** 1/12; external acceptance: E1, E2, E3 open.
+**Progress:** 4/12; external acceptance: E1, E2, E3 open.
 **Task states:** unchecked = pending / implemented-unverified / blocked (name gate);
 checked = complete with required evidence.
 
@@ -108,6 +108,7 @@ LaunchAway `Model/AppSettings.swift`, `onHotKeyChange` callback → rebind.
   - Interface: DB schema + fold spec above; `make-fixture.sh` applies the identical fold SQL to the fixture
   - Success: fetch script downloads both WikDict DBs (pinned URLs, `sqlite/2/`), builds the 24.5 MB merged DB (275,549 rows), VACUUMs, `PRAGMA integrity_check` ok; fixture builds; row counts verified
   - Backpressure: `scripts/fetch-dictionary.sh && sqlite3 Resources/Dictionary.sqlite3 "SELECT COUNT(*) FROM lookup;"` → 275549
+  - **Complete 2026-12-08 (agent data-pipeline):** `fetch-dictionary.sh` (idempotent, ~25 s) + `build-dictionary.sql` + `make-fixture.sh` + `scripts/README.md`. Verified: 275,549 rows (147,113 de + 128,436 en), 23.3 MB after VACUUM, `integrity_check` ok. Fixture reuses the import SQL's core block verbatim (schema diff identical); fold cross-checked against an independent implementation over all 275,549 headwords — 0 mismatches. Timings: exact 0.02–0.34 ms, prefix 0.03–0.16 ms, substring 6.2–8.6 ms. Coordinator independently re-verified row count, sanity rows (haus/strasse/house), integrity, fixture (46 rows, Straße present). Data-quality findings: SQLite `lower()` is ASCII-only (explicit capital-diacritic replaces needed); invisible-char debris stripped by fold; WikDict headword noise (HTML/wiki remnants) noted to TASKS Inbox.
 
 - [ ] **2.2**: Hotkey service + app settings + recorder UI → `HotKey/`, `Model/AppSettings.swift`, `Settings/HotKeyRecorderView.swift`
   - Depends on: 1.1
@@ -116,6 +117,7 @@ LaunchAway `Model/AppSettings.swift`, `onHotKeyChange` callback → rebind.
   - Interface: `HotKeyService.register(_:onPress:) throws` with relaxed validation (any modifier incl. option-only; reject no-modifier and function keys), `AppSettings.hotKeyBinding` with `onHotKeyChange`, binding persisted per spec; recorder = local NSEvent keyDown monitor, Esc cancels
   - Success: registration with Option-Space succeeds in a test host; fallback-to-default on failure; unit tests for validation/formatting/persistence
   - Backpressure: `xcodebuild test -only-testing:SmallDictionaryTests/HotKeyServiceTests`
+  - **Complete 2026-12-08 (agent hotkey):** Ported LaunchAway's HotKeyService/AppSettings/recorder with required changes: default Option-Space (`optionKey` + kVK_Space 49); validation relaxed for option-only (non-sandboxed) but structural (rejects no-modifier and modifier-key codes); `HotKeyBinding.normalized` strips insignificant masks; spelled-out formatter ("Option-Space") per house rule; AppKit-backed recorder button; defaults-injectable `AppSettings` for tests; signature `'SDct'`. 57 tests (HotKeyService 20, HotKeyBinding 28, AppSettings 9) pass; no real hotkey registered in tests. API for wave 4: `register(_:onTrigger:)`, `rebind(_:onTrigger:)`, `unregister()`, `AppSettings.shared.onHotKeyChange` (see plan interfaces + agent report in session log).
 
 - [ ] **2.3**: Panel shell → `Panel/LookupPanel.swift`, `Panel/LookupPanelController.swift`, `Views/PanelRootView.swift`
   - Depends on: 1.1
@@ -124,6 +126,7 @@ LaunchAway `Model/AppSettings.swift`, `onHotKeyChange` callback → rebind.
   - Interface: `PanelController.summon()` (position near mouse, top-third like LaunchAway), `dismiss()`, `onDismiss` callback; borderless nonactivating NSPanel per LaunchAway pattern; click-away monitor; `acceptsFirstMouse` hosting view
   - Success: panel shows/hides programmatically in manual run; no activation steal (frontmost app keeps focus when panel opens via test harness)
   - Backpressure: `xcodebuild build` + `SmallDictionaryTests/PanelControllerTests` (summon/dismiss state machine)
+  - **Complete 2026-12-08 (agent panel):** `LookupPanel` (borderless nonactivating NSPanel, canBecomeKey, floating, all-Spaces), `LookupPanelController` (summon near-mouse top-third, `makeKeyAndOrderFront`, click-away monitor with deinit safety net, guarded idempotent `dismiss()` firing `onDismiss` once, `toggle()`), `VisualEffectView` backdrop, `PanelRootView` placeholder (480×320). 6 tests pass (no duplicate panel/monitor on re-summon, dismiss/toggle/deinit semantics; monitor-teardown RunLoop pump for the nonisolated-deinit hop). API for wave 4: `summon()`, `dismiss()`, `toggle()`, `isVisible`, `onDismiss`.
 
 ### Wave 3 (parallel — disjoint ownership; consume wave 2 interfaces)
 
@@ -214,7 +217,8 @@ LaunchAway `Model/AppSettings.swift`, `onHotKeyChange` callback → rebind.
 
 | Wave / task IDs | Assignments or serial reason | Validation / evidence | Commits or exception | Remaining gates / next action or stop reason |
 |---|---|---|---|---|
-| 1 / 1.1 | Coordinator (shared build resource; single task wave per plan) | `xcodegen generate` OK; Debug build SUCCEEDED; test suite passed (ScaffoldSmokeTests 1/1); Release build SUCCEEDED (signing deferred to 5.2); built plist LSUIElement=true, bundle id + 15.0 min verified; launched fresh artifact, ran as agent, quit cleanly (SIGTERM, PID 44239) | `<this commit>` | Wave 2 ready (2.1, 2.2, 2.3 parallel); execution paused at user wave boundary |
+| 1 / 1.1 | Coordinator (shared build resource; single task wave per plan) | `xcodegen generate` OK; Debug build SUCCEEDED; test suite passed (ScaffoldSmokeTests 1/1); Release build SUCCEEDED (signing deferred to 5.2); built plist LSUIElement=true, bundle id + 15.0 min verified; launched fresh artifact, ran as agent, quit cleanly (SIGTERM, PID 44239) | `abe7d0e` | Wave 2 ready (2.1, 2.2, 2.3 parallel); execution paused at user wave boundary |
+| 2 / 2.1, 2.2, 2.3 | Three parallel fresh-context agents, disjoint ownership (data-pipeline, hotkey, panel); coordinator owned .gitignore fixture exception + integration build | 2.1: scripts green, 275,549 rows, 23.3 MB, integrity ok, timings ≤ 8.6 ms; fixture 46 rows verified. 2.2: 57 tests pass. 2.3: 6 tests pass. Integrated: `xcodegen generate` + Debug build SUCCEEDED, full suite 64/64 in 1.17 s, Release build SUCCEEDED (CODE_SIGNING_ALLOWED=NO); coordinator re-verified DB row count/sanity/integrity independently. Only expected warning: AppIcon unassigned (fixed by 4.2) | `<this commit>` | Wave 3 ready (3.1 needs 2.1 fixture ✓; 3.2 needs 3.1+2.3; 3.3 needs 2.2 ✓ — 3.1 and 3.3 parallel, then 3.2); execution paused at user wave boundary |
 <!-- Updated by /execute as waves complete; do not prefill completions. |
 
 ---

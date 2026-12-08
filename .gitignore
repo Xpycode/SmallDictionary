@@ -16,6 +16,8 @@ DerivedData/
 *.xcodeproj/
 *.xcodeproj/project.xcworkspace/
 *.xcodeproj/xcuserdata/
-# WikDict databases are build-time downloads (scripts/fetch), never committed
+# WikDict databases are build-time downloads (scripts/fetch-dictionary), never committed
 *.sqlite3
 *.sqlite
+# exception: the tiny committed test fixture
+!01_Project/SmallDictionaryTests/Fixtures/fixture.sqlite3

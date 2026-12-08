@@ -13,3 +13,7 @@ All v1 backlog items from the spec are now plan tasks (2.1 data pipeline, 2.2 ho
 ## Inbox
 - App icon (02_Design) — decide design later.
 - LICENSE file choice for app code (data license is CC-BY-SA regardless) — user decision.
+- 2026-12-08 (wave 2, unconfirmed observation): WikDict headword noise — HTML markup
+  (`<sup>†</sup>`), wiki remnants (`#Lüderitz (Englisch)`), parenthesized usage hints in
+  some headwords. Consider a display-cleanup/filter in the results UI (wave 3.2) if it
+  looks bad; ~90 invisible-char cases already fixed by the fold, this is display-only.

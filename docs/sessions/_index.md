@@ -2,4 +2,4 @@
 
 | Date | Session | Focus |
 |------|---------|-------|
-| [2026-12-08](2026-12-08.md) | Setup, spec, plan, wave 1 | Scaffold + WikDict verified live; spec approved; 12-task plan via 3 research agents; wave 1 XcodeGen scaffold built, tested, agent-launch verified. Next: wave 2 (data pipeline, hotkey, panel) |
+| [2026-12-08](2026-12-08.md) | Setup, spec, plan, waves 1–2 | Scaffold + WikDict verified; spec approved; 12-task plan; wave 1 XcodeGen scaffold; wave 2 via 3 parallel agents: 275k-row merged DB, hotkey (Option-Space), panel shell — 64/64 tests. Next: wave 3 |

@@ -1,0 +1,100 @@
+import Foundation
+import Carbon.HIToolbox
+
+// MARK: - HotKeyBinding
+// A Carbon hotkey descriptor: keyCode is an HIToolbox virtual-key constant (e.g. kVK_Space = 49),
+// modifiers is a Carbon event modifier mask (e.g. optionKey).
+
+struct HotKeyBinding: Equatable, Sendable {
+    var keyCode: UInt32
+    var modifiers: UInt32
+
+    /// Default: Option-Space. (SmallDictionary is non-sandboxed, so an
+    /// option-only global shortcut registers fine — LaunchAway, which is
+    /// sandboxed, had to default to Option-Command-Space.)
+    static let defaultBinding = HotKeyBinding(
+        keyCode: UInt32(kVK_Space),
+        modifiers: UInt32(optionKey)
+    )
+
+    /// The Carbon modifier bits a hotkey can meaningfully carry. Everything else
+    /// (alphaLock, side-specific flags, Carbon-internal bits) is stripped by
+    /// `normalized` — a binding recorded with Caps Lock on must still match when
+    /// Caps Lock is off. Lives here, not on HotKeyService, so the nonisolated
+    /// struct never has to reach into the @MainActor service.
+    static let significantModifiers: UInt32 =
+        UInt32(cmdKey | optionKey | controlKey | shiftKey)
+
+    /// Binding with all non-significant modifier bits stripped.
+    var normalized: HotKeyBinding {
+        HotKeyBinding(
+            keyCode: keyCode,
+            modifiers: modifiers & Self.significantModifiers
+        )
+    }
+}
+
+// MARK: - UserDefaults keys
+
+private enum SettingsKey {
+    static let hotKeyCode      = "hotKeyCode"
+    static let hotKeyModifiers = "hotKeyModifiers"
+}
+
+// MARK: - AppSettings
+// @Observable singleton, main-actor bound, UserDefaults-backed.
+// Wave 4 (AppDelegate) will subscribe to onHotKeyChange to re-register the
+// Carbon event hotkey whenever the binding is changed from the Settings window.
+
+@Observable
+@MainActor
+final class AppSettings {
+    static let shared = AppSettings()
+
+    // MARK: - Stored state
+
+    var hotKeyBinding: HotKeyBinding {
+        didSet {
+            guard hotKeyBinding != oldValue else { return }
+            persist()
+            onHotKeyChange?(hotKeyBinding)
+        }
+    }
+
+    // MARK: - Hook point
+    // Set by AppDelegate (Wave 4) so the hotkey service can re-register on change.
+    var onHotKeyChange: ((HotKeyBinding) -> Void)?
+
+    // MARK: - Init
+
+    // UserDefaults is injected rather than gated behind a TEST_SUPPORT
+    // compilation condition (SmallDictionary's test-support framework target
+    // defines none): production passes `.standard`, unit tests pass a fresh
+    // throwaway suite so they never read or mutate the live app profile.
+    private let defaults: UserDefaults
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        self.hotKeyBinding = Self.load(from: defaults)
+    }
+
+    // MARK: - Persistence
+
+    private func persist() {
+        defaults.set(Int(hotKeyBinding.keyCode), forKey: SettingsKey.hotKeyCode)
+        defaults.set(Int(hotKeyBinding.modifiers), forKey: SettingsKey.hotKeyModifiers)
+    }
+
+    private static func load(from defaults: UserDefaults) -> HotKeyBinding {
+        // Both keys must be present for a valid saved binding.
+        guard defaults.object(forKey: SettingsKey.hotKeyCode) != nil,
+              defaults.object(forKey: SettingsKey.hotKeyModifiers) != nil
+        else {
+            return .defaultBinding
+        }
+        // truncatingIfNeeded: garbage values from a foreign writer must never trap.
+        let keyCode = UInt32(bitPattern: Int32(truncatingIfNeeded: defaults.integer(forKey: SettingsKey.hotKeyCode)))
+        let mods    = UInt32(bitPattern: Int32(truncatingIfNeeded: defaults.integer(forKey: SettingsKey.hotKeyModifiers)))
+        return HotKeyBinding(keyCode: keyCode, modifiers: mods)
+    }
+}
