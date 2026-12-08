@@ -35,6 +35,31 @@ the system look-up hotkey (Command-Control-D) — exact default is an open spec 
 **Context:** Each WikDict DB holds headwords of one source language (`de-en`: German
 headwords → English translations; `en-de`: English headwords → German translations). A
 reverse lookup through `trans_list` would be slow and lossy.
-**Decision:** Support both directions by using both databases (~47 MB bundled total), or a
-merged index built at import time — final packaging choice deferred to the implementation
-plan (open question in the spec).
+**Decision:** Support both directions by merging both databases into one 24.5 MB `lookup`
+table (275,549 rows) with a precomputed ASCII-folded `fold` column for case/umlaut
+insensitive search; one DB, one query path, one bundled file. No sense table, no FTS5 in v1
+(early-exit LIKE stays under the 50 ms budget). Verified with measured timings
+(0.14 ms exact, 0.04 ms prefix range). Fold = lowercase + diacritic fold + ß→ss; query
+side additionally collapses ae/oe/ue. Never fold ä→ae in the DB (breaks "uber"→"über").
+**Supersedes** the packaging deferral note in this decision's original text (was: defer to
+plan). See IMPLEMENTATION_PLAN.md "Researched interfaces".
+
+## D-0005 — Default hotkey Option-Space, user-assignable; relaxed validation (2026-12-08)
+**Context:** User wants an assignable shortcut, default Option-Space (LaunchAway occupies
+Cmd/Option-Cmd-Space; Spotlight and input-source switching use Cmd-Space/Ctrl-Space, so
+Option-Space is free).
+**Decision:** Port LaunchAway's Carbon `RegisterEventHotKey` service but relax its
+`isValid` rule (Cmd/Ctrl requirement exists because sandboxed apps on macOS 15+ cannot
+register option-only shortcuts — SmallDictionary is non-sandboxed). Persist keyCode +
+modifiers in UserDefaults; recorder UI via local NSEvent monitor; fallback to default on
+registration failure; documented caveat: Carbon returns noErr even on silent conflicts, so
+the recorder always allows reassignment.
+**Deployment target:** macOS 15.0 (user choice, same session).
+
+## D-0006 — XcodeGen project generation, LaunchAway build conventions (2026-12-08)
+**Context:** Need reproducible project generation matching house conventions.
+**Decision:** Mirror LaunchAway: XcodeGen `project.yml` as source of truth, `LSUIElement`
+via Info.plist + `NSApp.setActivationPolicy(.accessory)`, manual Developer ID signing with
+hardened runtime, no sandbox, release chain from LaunchAway's `release.sh` (no Sparkle in
+v1). Research confirmed LaunchAway's shell code (Carbon hotkey, NSPanel, event monitors)
+compiles for macOS 15 with no availability annotations.

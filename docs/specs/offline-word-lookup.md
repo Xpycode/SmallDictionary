@@ -1,6 +1,6 @@
 # Offline German↔English Word Lookup — Specification
 
-**Status:** Draft
+**Status:** Approved
 **Created:** 2026-12-08
 **Last Updated:** 2026-12-08
 
@@ -180,10 +180,15 @@ instantly translates typed German or English words offline from a bundled WikDic
 
 | Question | Status | Answer |
 |----------|--------|--------|
-| Default global hotkey (must not collide with LaunchAway's Option-Command-Space or the system's Command-Control-D "Look Up") | Open | Proposal: Option-Command-D |
-| Minimum deployment target (LaunchAway is macOS 26-only; broader reach suggests macOS 15) | Open | Proposal: macOS 15.0 unless hotkey/panel code needs newer APIs |
-| Bundle both DBs (~47 MB) or build a merged single DB at import time (smaller, faster, one file) | Open | Decide in plan; both feasible |
-| Result presentation detail: grouped by headword vs. flat list with translations inline | Open | Decide at design stage |
+| Default global hotkey | Resolved | **Option-Space**, user-assignable via recorder UI. Option-Space is free of default system conflicts (Spotlight = Cmd-Space, input-source switching = Ctrl-Space). Valid for non-sandboxed apps on macOS 15. |
+| Minimum deployment target | Resolved | **macOS 15.0** (user choice 2026-12-08). |
+| Bundle both DBs or merge | Resolved | **One merged 24.5 MB DB** (275,549 rows, `lookup` table with precomputed `fold` column). See IMPLEMENTATION_PLAN.md and D-0006; verified live with timings. |
+| Result presentation | Resolved | Flat list, one row per headword with translations inline; direction shown via lang label. Exact match pinned first. |
+
+Hotkey validation note (from LaunchAway port + research 2026-12-08): LaunchAway's
+`HotKeyService.isValid` requires Cmd/Ctrl because that restriction applies to sandboxed
+apps on macOS 15+; SmallDictionary is non-sandboxed, so option-only bindings register
+fine — relax the validation, keep status-error surfacing and fallback-to-default.
 
 ---
 
