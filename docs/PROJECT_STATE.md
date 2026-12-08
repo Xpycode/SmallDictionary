@@ -24,8 +24,8 @@
 - **Blockers:** E2 — no notarytool keychain profile on this Mac (one-time per-Mac setup,
   App Store Connect API key from 99-AUTH).
 - **Current handoff:** [2026-12-08 Wave 6 resume](sessions/2026-12-08.md#resume-pre-clear-wave-6)
-  (latest artifact: `04_Exports/Wave6c-DD/SmallDictionary.app`, PID 36670 — includes
-  the Command-A select-all, gear-size and Command-Comma Settings fixes).
+  (latest artifact: `04_Exports/Wave6d-DD/SmallDictionary.app`, PID 40023 — includes
+  the Command-A select-all, gear-size, Command-Comma Settings and Command-W close fixes).
 
 ## Recent
 - **2026-12-08 (wave 6):** Launcher-style restyle per user feedback ("works, but design is

@@ -3,13 +3,26 @@ import SwiftUI
 
 // MARK: - SettingsWindow
 
-/// The settings window's only custom behaviour: Escape closes it
-/// (settings-window convention). `performClose` — rather than `orderOut` — is
-/// used so the Escape path matches the red traffic-light button exactly: it
-/// goes through `windowShouldClose` (if a delegate is ever attached) and
-/// respects `isReleasedWhenClosed`.
+/// The settings window's custom behaviour: Escape closes it (settings-window
+/// convention), and Command-W does too. `performClose` — rather than
+/// `orderOut` — is used everywhere so every path matches the red
+/// traffic-light button exactly: it goes through `windowShouldClose` (if a
+/// delegate is ever attached) and respects `isReleasedWhenClosed`.
+///
+/// Command-W must be answered by the window itself: an agent app has no menu
+/// bar, so there is no File → Close item to supply the standard equivalent.
 @MainActor
 private final class SettingsWindow: NSWindow {
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
+        if modifiers == .command, event.charactersIgnoringModifiers?.lowercased() == "w" {
+            performClose(self)
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
+    }
+
     override func cancelOperation(_ sender: Any?) {
         performClose(self)
     }
