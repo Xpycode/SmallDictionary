@@ -120,6 +120,7 @@ struct PanelRootView: View {
             )
 
             GearButton { onOpenSettings() }
+                .frame(width: 24, height: 24)
         }
         .padding(.horizontal, 18)
     }
@@ -140,12 +141,16 @@ private struct GearButton: NSViewRepresentable {
     func makeNSView(context: Context) -> NSButton {
         let button = NSButton()
         button.isBordered = false
+        // 14pt symbol in a fixed-size button: without the explicit symbol
+        // configuration the borderless cell scales the template image up to
+        // whatever frame the layout gives it (the oversized-gear bug).
+        let symbolConfig = NSImage.SymbolConfiguration(pointSize: 14, weight: .regular)
         button.image = NSImage(
             systemSymbolName: "gearshape",
             accessibilityDescription: "Settings"
-        )
+        )?.withSymbolConfiguration(symbolConfig)
         button.imagePosition = .imageOnly
-        button.imageScaling = .scaleProportionallyUpOrDown
+        button.imageScaling = .scaleProportionallyDown
         // Quiet launcher gear: secondary label color, not a full-contrast icon.
         button.contentTintColor = .secondaryLabelColor
         button.toolTip = "Settings"

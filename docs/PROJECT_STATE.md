@@ -23,7 +23,9 @@
   `BUILD_NUMBER=1 scripts/release.sh 1.0.0`.
 - **Blockers:** E2 — no notarytool keychain profile on this Mac (one-time per-Mac setup,
   App Store Connect API key from 99-AUTH).
-- **Current handoff:** [2026-12-08 Wave 6 resume](sessions/2026-12-08.md#resume-pre-clear-wave-6).
+- **Current handoff:** [2026-12-08 Wave 6 resume](sessions/2026-12-08.md#resume-pre-clear-wave-6)
+  (latest artifact: `04_Exports/Wave6b-DD/SmallDictionary.app`, PID 29687 — includes the
+  Command-A select-all and gear-size fixes).
 
 ## Recent
 - **2026-12-08 (wave 6):** Launcher-style restyle per user feedback ("works, but design is

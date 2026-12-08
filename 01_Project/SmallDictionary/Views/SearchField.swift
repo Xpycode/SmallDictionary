@@ -1,6 +1,27 @@
 import AppKit
 import SwiftUI
 
+/// Search field that answers Command-A (select all) itself. SmallDictionary is
+/// an agent app: it has no menu bar and never becomes the active application,
+/// so the usual menu-key-equivalent path for select-all is not in play — the
+/// field must handle the equivalent directly. The delegate's `doCommandBy:`
+/// covers the same selector if AppKit delivers it as a text command instead.
+final class PanelSearchField: NSTextField {
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
+        if modifiers == .command, event.charactersIgnoringModifiers?.lowercased() == "a" {
+            if let editor = currentEditor() {
+                editor.selectAll(nil)
+            } else if let window, window.makeFirstResponder(self) {
+                currentEditor()?.selectAll(nil)
+            }
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
+    }
+}
+
 /// Focused text entry for the lookup panel: an NSTextField wrapped in
 /// NSViewRepresentable (house rule: interactive text controls are AppKit
 /// views). Typing feeds `viewModel.query` live through the field delegate —
@@ -32,7 +53,7 @@ struct SearchField: NSViewRepresentable {
     }
 
     func makeNSView(context: Context) -> NSTextField {
-        let field = NSTextField()
+        let field = PanelSearchField()
         field.placeholderString = "Look up a word…"
         // Flat launcher look: no bezel, no fill, no focus ring — the panel's
         // own surface is the field's background.
@@ -125,6 +146,11 @@ struct SearchField: NSViewRepresentable {
                 return true
             case #selector(NSResponder.insertNewline(_:)):
                 onConfirm?()
+                return true
+            case #selector(NSResponder.selectAll(_:)):
+                // Belt-and-braces with PanelSearchField.performKeyEquivalent:
+                // handle it here too if the key arrives as a text command.
+                textView.selectAll(nil)
                 return true
             default:
                 return false
