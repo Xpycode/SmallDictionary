@@ -94,6 +94,15 @@ struct PanelRootView: View {
             onEscape()
             return .handled
         }
+        // Command-Comma opens Settings — the conventional shortcut, captured
+        // here as a fallback because a menu-bar-less agent app has no
+        // Preferences menu item to provide it (LaunchAway pattern). The
+        // search field's key-equivalent handling normally consumes it first.
+        .onKeyPress(keys: [","]) { press in
+            guard press.modifiers.contains(.command) else { return .ignored }
+            onOpenSettings()
+            return .handled
+        }
         // Report on appear and on every content-driven change; the controller
         // owns what happens with it (and clamps against the screen).
         .onAppear { onHeightChange(contentHeight) }
@@ -116,7 +125,8 @@ struct PanelRootView: View {
                 viewModel: viewModel,
                 onMoveUp: { viewModel.moveSelectionUp() },
                 onMoveDown: { viewModel.moveSelectionDown() },
-                onConfirm: { viewModel.confirmSelection() }
+                onConfirm: { viewModel.confirmSelection() },
+                onOpenSettings: onOpenSettings
             )
 
             GearButton { onOpenSettings() }
@@ -153,7 +163,7 @@ private struct GearButton: NSViewRepresentable {
         button.imageScaling = .scaleProportionallyDown
         // Quiet launcher gear: secondary label color, not a full-contrast icon.
         button.contentTintColor = .secondaryLabelColor
-        button.toolTip = "Settings"
+        button.toolTip = "Settings (Command-Comma)"
         button.target = context.coordinator
         button.action = #selector(Coordinator.clicked(_:))
         return button
