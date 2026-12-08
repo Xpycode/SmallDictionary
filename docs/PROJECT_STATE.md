@@ -7,17 +7,27 @@
   WikDict CC-BY-SA SQLite data bundled (~47 MB, both directions).
 
 ## Now
-- **Phase:** build — waves 1–4 complete (9/12); wave 5 ready, execution paused at the user wave boundary.
-- **Focus:** Wave 5 next — 5.1 full verification pass (manual journey, offline check, icon visual
-  check) needs a fresh build handed to the user; 5.2 release pipeline after E2 credentials.
-- **Execution:** [implementation plan](../IMPLEMENTATION_PLAN.md), 9/12 tasks (1.1, 2.1–2.3,
-  3.1–3.3, 4.1–4.2 complete with evidence; integrated build 106/106 tests green, Debug+Release
-  clean, AppIcon warning gone); external gates E1, E2, E3 open.
-- **Next:** say "execute wave 5" for the verification pass (5.1) and release pipeline (5.2, needs E2).
-- **Blockers:** none.
-- **Current handoff:** [2026-12-08 Wave 4 resume](sessions/2026-12-08.md#resume-pre-clear-wave-4).
+- **Phase:** build — waves 1–4 complete; wave 5 automated verification done, **awaiting user manual trial (E1)**.
+- **Focus:** User trial of the fresh Wave-5 build (journey with networking off, icon visual check) closes
+  5.1/E1; then one-time notarytool profile setup (E2) unlocks the 5.2 release run.
+- **Execution:** [implementation plan](../IMPLEMENTATION_PLAN.md), 9/12 tasks complete with evidence
+  (1.1, 2.1–2.3, 3.1–3.3, 4.1–4.2); 5.1 automated pass green (clean Debug+Release builds, 106/106
+  tests, zero network APIs in source + binary, 20-query latency ≤ 0.4 ms exact/prefix), manual trial
+  handed to user; 5.2 `scripts/release.sh` written and syntax-checked, run blocked on E2 (Developer ID
+  cert present, notarytool keychain profile missing on this Mac) + 5.1 trial. External gates E1, E2, E3 open.
+- **Next:** user runs the trial checklist (below / session log); then `xcrun notarytool store-credentials
+  SmallDictionary …` and `BUILD_NUMBER=1 scripts/release.sh 1.0.0`.
+- **Blockers:** E2 — no notarytool keychain profile on this Mac (one-time per-Mac setup, App Store
+  Connect API key from 99-AUTH).
+- **Current handoff:** [2026-12-08 Wave 5 resume](sessions/2026-12-08.md#resume-pre-clear-wave-5).
 
 ## Recent
+- **2026-12-08 (wave 5):** Automated verification green: clean Debug + Release builds, 106/106
+  tests, network-API grep 0 matches, binary links no network framework, 20-query latency spot
+  check (exact/prefix ≤ 0.36 ms, substring worst 72 ms). Fresh Debug artifact preserved at
+  `04_Exports/Wave5-DD/SmallDictionary.app`, launched and left running for the user trial (manual
+  journey + offline + icon check pending = E1). `scripts/release.sh` written (LaunchAway port,
+  no Sparkle); unsigned spctl rejection captured; E2 open — notarytool profile missing on this Mac.
 - **2026-12-08 (wave 4):** App graph wired (hotkey → panel → lookup → settings, reset on
   dismiss, Escape, graceful teardown) and placeholder icon (gradient squircle, "a" with umlaut
   dots) — coordinator-owned serial wave; 106/106 tests, AppIcon warning gone.
@@ -48,4 +58,4 @@
 - [Tasks / Backlog](TASKS.md) · [Decisions](decisions.md) · [Session index](sessions/_index.md)
 - [Implementation plan](../IMPLEMENTATION_PLAN.md) · [Spec: Offline word lookup](specs/offline-word-lookup.md)
 
-*Last updated: 2026-12-08 (wave 4).*
+*Last updated: 2026-12-08 (wave 5).*

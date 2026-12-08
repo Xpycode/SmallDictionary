@@ -1,6 +1,7 @@
 # scripts/
 
-Data pipeline for SmallDictionary's bundled offline German<->English dictionary.
+Data pipeline for SmallDictionary's bundled offline German<->English dictionary,
+plus the release pipeline for the notarized DMG.
 
 ## What's here
 
@@ -9,6 +10,7 @@ Data pipeline for SmallDictionary's bundled offline German<->English dictionary.
 | `fetch-dictionary.sh` | Downloads the two WikDict SQLite databases (de-en, en-de) into a temp dir, then builds the merged app database at `01_Project/SmallDictionary/Resources/Dictionary.sqlite3` (gitignored; rebuilt, never committed). Prints a summary of sizes and row counts. |
 | `build-dictionary.sql` | The import SQL (a template): ATTACHes both source DBs (paths substituted by `fetch-dictionary.sh`), creates the `lookup` table + `idx_lookup_fold` index, imports 275,549 rows, `VACUUM`s and runs `integrity_check`. Also the single source of truth for the `fold` expression. |
 | `make-fixture.sh` | Builds the tiny **committed** test fixture at `01_Project/SmallDictionaryTests/Fixtures/fixture.sqlite3` (~46 rows, ~12 KB). Reuses the core block of `build-dictionary.sql` verbatim, so the fixture always has the identical schema and fold expression. Fails if any verification query fails. |
+| `release.sh` | Full release chain: xcodegen → archive (Developer ID, Hardened Runtime) → export → re-sign → DMG → sign DMG → notarytool submit → stapler → spctl verify. Ported from LaunchAway (no Sparkle). Usage: `BUILD_NUMBER=1 scripts/release.sh 1.0.0`; add `--skip-notarize` for a signed-only DMG. One-time setup (Developer ID cert + notarytool keychain profile) is documented in the script header. |
 
 ## Prerequisites
 

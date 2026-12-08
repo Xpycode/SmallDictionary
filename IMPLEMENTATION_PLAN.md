@@ -4,7 +4,8 @@
 > Repair scheduling errors while preserving task IDs, completed evidence and approved scope.
 > Task state/evidence is authoritative here; TASKS links here and holds backlog/inbox.
 
-**Progress:** 9/12; external acceptance: E1, E2, E3 open.
+**Progress:** 9/12 (5.1 automated pass done, manual trial pending; 5.2 script done, run blocked on E2);
+external acceptance: E1, E2, E3 open.
 **Task states:** unchecked = pending / implemented-unverified / blocked (name gate);
 checked = complete with required evidence.
 
@@ -184,6 +185,12 @@ LaunchAway `Model/AppSettings.swift`, `onHotKeyChange` callback → rebind.
   - Owns: verification evidence in `docs/sessions/`
   - Success: clean Debug + Release builds; all tests green; **offline check**: Mac networking disabled, full journey (hotkey, both directions, "strasse"→Straße, copy, settings persistence across relaunch) passes; lookup latency feels instant (spot-check 20 queries); no network APIs anywhere (grep for network frameworks = none, no `Network`, `URLSession`, `CFNetwork`)
   - Backpressure: documented command outputs + checklist in session log
+  - **Automated pass complete 2026-12-08 (coordinator); manual journey handed to user (E1 trial):**
+    - `xcodegen generate`; Debug clean build SUCCEEDED; Release clean build SUCCEEDED (`CODE_SIGNING_ALLOWED=NO`, signing exercised in 5.2); full suite **106/106** in 1.45 s (`SmallDictionaryChecks`, headless — `TEST_HOST` empty).
+    - Network grep over all Swift sources: **0 matches** (`URLSession|CFNetwork|import Network|NWPath|NSURL…|URLCache`); `otool -L` on the Release binary (both archs): no network framework linked (Foundation/AppKit/Carbon/CoreGraphics/SwiftUI/libsqlite3/swift runtime only).
+    - Latency spot check, 20 everyday queries against the bundled 24.5 MB DB with the app's tier SQL: exact+prefix all ≤ 0.36 ms (most < 0.1 ms); substring tier (only reached when tiers 1–2 return < 10 hits) worst case 72 ms (`uber`), 62 ms (`strassenbahn`) — consistent with the plan's documented 3–85 ms substring profile.
+    - Fresh Debug artifact preserved at `04_Exports/Wave5-DD/SmallDictionary.app` (25 MB; DB 24.5 MB + AppIcon.icns + Assets.car; version 1.0 build 1; debug-dylib SHA-256 `f2f68cf4…80805`); launched per standing handoff authorization, running executable verified (PID 12444, path = preserved artifact), left running for the user trial.
+    - **Pending (user manual, no desktop control in this session):** journey with networking off (hotkey, both directions, strasse→Straße, copy, settings persistence across relaunch), icon visual check. Checklist in the wave-5 session log; these merge into the E1 trial. Task stays unchecked until the user confirms.
 
 - [ ] **5.2**: Release pipeline → `scripts/release.sh`
   - Depends on: 5.1
@@ -191,6 +198,11 @@ LaunchAway `Model/AppSettings.swift`, `onHotKeyChange` callback → rebind.
   - Owns: `scripts/release.sh` (adapted from LaunchAway: xcodegen → archive → export Developer ID → codesign verify → DMG → notarytool submit → stapler), no Sparkle
   - Success: unsigned-app `spctl -a -t exec` rejected before signing, accepted after signing+stapling; DMG built
   - Backpressure: `spctl -a -vvv` and `stapler validate` outputs retained
+  - **Implemented 2026-12-08 (coordinator); run blocked on E2 + 5.1 manual completion:**
+    - `scripts/release.sh` written: trimmed LaunchAway port (no Sparkle/appcast machinery), plus a preflight that the bundled `Dictionary.sqlite3` exists in the exported app. `bash -n` OK; shellcheck not installed. One-time notarytool setup documented in the script header.
+    - E2 evidence: Developer ID Application cert present in login keychain (`…FDMSRXXN73`); **no notarytool keychain profile on this Mac** (`LaunchAway` profile missing — profiles are per-Mac; `security dump-keychain` shows no notary items). Needs one-time `xcrun notarytool store-credentials SmallDictionary …` (App Store Connect API key, 99-AUTH).
+    - "Before signing" Gatekeeper evidence captured: unsigned Release app `spctl -a -t exec -vvv` → **rejected (exit 3, "no usable signature")**.
+    - The archive→notarize run waits for 5.1's manual verification (plan dependency) and the E2 profile.
 
 ## External checks
 
@@ -230,6 +242,7 @@ LaunchAway `Model/AppSettings.swift`, `onHotKeyChange` callback → rebind.
 | 2 / 2.1, 2.2, 2.3 | Three parallel fresh-context agents, disjoint ownership (data-pipeline, hotkey, panel); coordinator owned .gitignore fixture exception + integration build | 2.1: scripts green, 275,549 rows, 23.3 MB, integrity ok, timings ≤ 8.6 ms; fixture 46 rows verified. 2.2: 57 tests pass. 2.3: 6 tests pass. Integrated: `xcodegen generate` + Debug build SUCCEEDED, full suite 64/64 in 1.17 s, Release build SUCCEEDED (CODE_SIGNING_ALLOWED=NO); coordinator re-verified DB row count/sanity/integrity independently. Only expected warning: AppIcon unassigned (fixed by 4.2) | `a92c8f5` | Wave 3 ready (3.1 needs 2.1 fixture ✓; 3.2 needs 3.1+2.3; 3.3 needs 2.2 ✓ — 3.1 and 3.3 parallel, then 3.2); execution paused at user wave boundary |
 | 3 / 3.1, 3.3, then 3.2 | Parallel fresh-context agents (lookup-engine, settings-about), then search-ui after 3.1's frozen interface; coordinator owned generation/build/git | 3.1: 29 tests (Fold 8 + DictionaryStore 21) pass; fold ≡ SQL over all fixture rows; variants keep `queue` and `ueber`→`über` both working. 3.3: app target BUILD SUCCEEDED, zero warnings in new code; Checks scheme is build-for-testing only (used `build-for-testing`, green). 3.2: 13 tests pass, stale-cancellation proof + private pasteboards. Integrated (coordinator): `xcodegen generate` + full suite **106/106** in 1.45 s, Debug + Release builds SUCCEEDED (CODE_SIGNING_ALLOWED=NO); only expected AppIcon warning (4.2). Coordinator re-read all diffs vs task criteria | `bd244c9` | Wave 4 ready (4.1 needs 2.2 ✓ 2.3 ✓ 3.1 ✓ 3.2 ✓ 3.3 ✓; 4.2 needs only 1.1 ✓ but gated by E3 branding — placeholder icon still due in 4.2); execution paused at user wave boundary |
 | 4 / 4.1, 4.2 | Coordinator-owned serial wave per plan (coupled integration wiring); no delegation | 4.1: full graph wired (hotkey→panel→VM→settings, reset-on-dismiss, Escape, teardown); full suite **106/106** green; Debug + Release builds clean, AppIcon warning GONE. 4.2: legacy 10-size icon set; `AppIcon.icns` verified in bundle via `iconutil`. Artifact preserved at `04_Exports/Wave4-DD/…/SmallDictionary.app` (bundled DB 23 MB + icon; debug-dylib SHA `15b456da…`); no SmallDictionary process running (ps comm check + negative check). Manual journey + visual icon check deferred to 5.1 per plan; real hotkey registration unverified by tests by design | `b7d114a` | Wave 5 ready (5.1 full verification pass — incl. manual journey, offline check, icon visual check; 5.2 release pipeline needs E2 notarization credentials); execution paused at user wave boundary |
+| 5 / 5.1, 5.2 | Coordinator (verification wave; no parallelizable code work — 5.1 is evidence collection, 5.2 blocked from its run by the 5.1 dependency + E2) | 5.1 automated: Debug + Release clean builds SUCCEEDED; full suite **106/106** in 1.45 s; network grep 0 matches + `otool -L` no network framework; 20-query latency spot check exact/prefix ≤ 0.36 ms, substring worst 72 ms; fresh artifact preserved + launched (PID 12444, path verified) and left running for the trial. 5.2: `scripts/release.sh` written (`bash -n` OK); unsigned `spctl` rejection captured (exit 3); Developer ID cert present, **notarytool profile missing on this Mac → E2 open**. Manual journey/offline/icon checklist handed to user (merges into E1) | pending commit (this wave) | 5.1 unchecked pending user manual trial (= E1: journey with networking off, icon visual); 5.2 unchecked pending 5.1 + E2 (one-time `notarytool store-credentials` needed, then `BUILD_NUMBER=1 scripts/release.sh 1.0.0`); wave paused at user-input boundary |
 <!-- Updated by /execute as waves complete; do not prefill completions. |
 
 ---
