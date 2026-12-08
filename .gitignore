@@ -12,6 +12,10 @@ DerivedData/
 
 # Project
 04_Exports/
+# project.yml is the source of truth (XcodeGen); the generated .xcodeproj is not tracked
+*.xcodeproj/
+*.xcodeproj/project.xcworkspace/
+*.xcodeproj/xcuserdata/
 # WikDict databases are build-time downloads (scripts/fetch), never committed
 *.sqlite3
 *.sqlite

@@ -4,7 +4,7 @@
 > Repair scheduling errors while preserving task IDs, completed evidence and approved scope.
 > Task state/evidence is authoritative here; TASKS links here and holds backlog/inbox.
 
-**Progress:** 0/12; external acceptance: E1, E2, E3 open.
+**Progress:** 1/12; external acceptance: E1, E2, E3 open.
 **Task states:** unchecked = pending / implemented-unverified / blocked (name gate);
 checked = complete with required evidence.
 
@@ -91,12 +91,13 @@ LaunchAway `Model/AppSettings.swift`, `onHotKeyChange` callback → rebind.
 
 ### Wave 1 — project scaffold (coordinator; single task: creates the shared build resource every later task compiles against)
 
-- [ ] **1.1**: XcodeGen scaffold → `01_Project/project.yml`, `01_Project/SmallDictionary/App/AppDelegate.swift`, `Resources/Info.plist`
+- [x] **1.1**: XcodeGen scaffold → `01_Project/project.yml`, `01_Project/SmallDictionary/App/AppDelegate.swift`, `Resources/Info.plist`
   - Depends on / external gates: none
   - Owns: `01_Project/project.yml`, `App/`, `Resources/Info.plist` (LSUIElement true, `NSApp.setActivationPolicy(.accessory)`)
   - Interface: targets `SmallDictionary` (app) + `SmallDictionaryTests`; Debug/Release; macOS 15.0; Swift 6; `DEVELOPMENT_TEAM = FDMSRXXN73`; hardened runtime; no sandbox; bundle id `com.lucesumbrarum.SmallDictionary`; source folders `App/ HotKey/ Panel/ Model/ Services/ ViewModels/ Views/ Settings/ Resources/`
   - Success: `xcodegen generate` then `xcodebuild -scheme SmallDictionary -configuration Debug build` succeeds; app launches with no Dock icon
   - Backpressure: the two commands above, run from `01_Project/`
+  - **Complete 2026-12-08:** xcodegen 2.46 generated `SmallDictionary.xcodeproj` (targets: SmallDictionary, SmallDictionaryTestSupport, SmallDictionaryTests; schemes: SmallDictionary, SmallDictionaryChecks). Debug build succeeded; `SmallDictionaryChecks` test suite passed (ScaffoldSmokeTests 1/1); Release build succeeded (`CODE_SIGNING_ALLOWED=NO` pending release credentials — full Developer ID signing exercised in 5.2). Built Info.plist verified: `LSUIElement=true`, `CFBundleIdentifier=com.lucesumbrarum.SmallDictionary`, `LSMinimumSystemVersion=15.0`. App launched from the fresh artifact, ran with no Dock icon/window, quit cleanly on SIGTERM (PID 44239). Generated `.xcodeproj` gitignored like LaunchAway (`project.yml` is source of truth).
 
 ### Wave 2 (parallel — disjoint ownership; all depend on 1.1)
 
@@ -213,6 +214,7 @@ LaunchAway `Model/AppSettings.swift`, `onHotKeyChange` callback → rebind.
 
 | Wave / task IDs | Assignments or serial reason | Validation / evidence | Commits or exception | Remaining gates / next action or stop reason |
 |---|---|---|---|---|
+| 1 / 1.1 | Coordinator (shared build resource; single task wave per plan) | `xcodegen generate` OK; Debug build SUCCEEDED; test suite passed (ScaffoldSmokeTests 1/1); Release build SUCCEEDED (signing deferred to 5.2); built plist LSUIElement=true, bundle id + 15.0 min verified; launched fresh artifact, ran as agent, quit cleanly (SIGTERM, PID 44239) | `<this commit>` | Wave 2 ready (2.1, 2.2, 2.3 parallel); execution paused at user wave boundary |
 <!-- Updated by /execute as waves complete; do not prefill completions. |
 
 ---

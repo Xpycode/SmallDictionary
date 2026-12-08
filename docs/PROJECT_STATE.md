@@ -7,17 +7,21 @@
   WikDict CC-BY-SA SQLite data bundled (~47 MB, both directions).
 
 ## Now
-- **Phase:** build — plan approved, execution not yet requested.
-- **Focus:** IMPLEMENTATION_PLAN.md ready; wave 1 (XcodeGen scaffold) is the first ready task.
-- **Execution:** [implementation plan](../IMPLEMENTATION_PLAN.md), 0/12 tasks; waves 1–5
-  defined with disjoint ownership; external gates E1 (user acceptance), E2 (notarization
-  credentials), E3 (icon/branding) open.
-- **Next:** `execute` to start wave 1 (project scaffold), then parallel wave 2
-  (data pipeline, hotkey, panel shell).
+- **Phase:** build — wave 1 complete; wave 2 ready, execution paused at the user wave boundary.
+- **Focus:** Wave 2 next — 2.1 data pipeline, 2.2 hotkey service, 2.3 panel shell (parallel, disjoint files).
+- **Execution:** [implementation plan](../IMPLEMENTATION_PLAN.md), 1/12 tasks; 1.1 complete
+  with evidence (builds + tests green, agent behavior verified); external gates E1, E2, E3 open.
+- **Next:** say "execute wave 2" (or "continue") to dispatch the three parallel tasks.
 - **Blockers:** none.
-- **Current handoff:** [2026-12-08 Planning session](sessions/2026-12-08.md#planning).
+- **Current handoff:** [2026-12-08 Setup + wave 1](sessions/2026-12-08.md#wave-1).
 
 ## Recent
+- **2026-12-08 (wave 1):** XcodeGen scaffold complete: project.yml (macOS 15.0, Swift 6,
+  com.lucesumbrarum.SmallDictionary, manual Developer ID for Release, no sandbox),
+  agent-app shell (LSUIElement + .accessory), test-support framework pattern, app icon
+  asset stub. Debug + Release builds and scaffold smoke test green; agent launch verified.
+  Note: LaunchAway uses com.xpycode.* but identity doc + Conjoyn/Magpie confirm
+  com.lucesumbrarum.* as canonical for new apps.
 - **2026-12-08 (planning):** Researched via three parallel agents (LaunchAway patterns,
   WikDict DB design, hotkey APIs). Decisions D-0005/D-0006: default hotkey Option-Space
   (assignable, relaxed validation, non-sandboxed), macOS 15.0, one merged 24.5 MB folded

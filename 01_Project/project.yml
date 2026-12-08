@@ -1,0 +1,101 @@
+name: SmallDictionary
+options:
+  bundleIdPrefix: com.lucesumbrarum
+  deploymentTarget:
+    macOS: "15.0"
+  xcodeVersion: "16.0"
+
+configs:
+  Debug: debug
+  Release: release
+
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MACOSX_DEPLOYMENT_TARGET: "15.0"
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+
+targets:
+  SmallDictionary:
+    type: application
+    platform: macOS
+    sources:
+      - path: SmallDictionary
+    info:
+      path: SmallDictionary/Resources/Info.plist
+      properties:
+        CFBundleName: $(PRODUCT_NAME)
+        CFBundleDisplayName: SmallDictionary
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleIdentifier: $(PRODUCT_BUNDLE_IDENTIFIER)
+        LSMinimumSystemVersion: $(MACOSX_DEPLOYMENT_TARGET)
+        LSApplicationCategoryType: public.app-category.utilities
+        NSHumanReadableCopyright: "Copyright © 2026 Luces Umbrarum. All rights reserved."
+        NSHighResolutionCapable: true
+        NSPrincipalClass: NSApplication
+        LSUIElement: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.lucesumbrarum.SmallDictionary
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        CODE_SIGN_STYLE: Manual
+      configs:
+        # Debug: ad-hoc signing, fast local iteration (no keychain prompts, no hardened runtime).
+        Debug:
+          CODE_SIGN_IDENTITY: "-"
+          CODE_SIGNING_REQUIRED: NO
+          CODE_SIGNING_ALLOWED: NO
+          ENABLE_HARDENED_RUNTIME: NO
+        # Release: Developer ID + hardened runtime for notarized direct distribution.
+        Release:
+          CODE_SIGN_IDENTITY: "Developer ID Application"
+          DEVELOPMENT_TEAM: FDMSRXXN73
+          CODE_SIGNING_REQUIRED: YES
+          CODE_SIGNING_ALLOWED: YES
+          ENABLE_HARDENED_RUNTIME: YES
+
+  # Test-only framework compiles the same sources without the application entry
+  # points. XCTest never starts AppDelegate or registers the production hotkey.
+  SmallDictionaryTestSupport:
+    type: framework
+    platform: macOS
+    sources:
+      - path: SmallDictionary
+        excludes:
+          - App
+          - Resources
+
+  SmallDictionaryTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: SmallDictionaryTests
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.lucesumbrarum.SmallDictionaryTests
+        GENERATE_INFOPLIST_FILE: YES
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGN_IDENTITY: "-"
+        CODE_SIGNING_REQUIRED: NO
+        CODE_SIGNING_ALLOWED: NO
+        TEST_HOST: ""
+        BUNDLE_LOADER: ""
+    dependencies:
+      - target: SmallDictionaryTestSupport
+
+schemes:
+  SmallDictionary:
+    build:
+      targets:
+        SmallDictionary: all
+  SmallDictionaryChecks:
+    build:
+      targets:
+        SmallDictionaryTestSupport: [test]
+        SmallDictionaryTests: [test]
+    test:
+      targets:
+        - SmallDictionaryTests
+      parallelizable: false
