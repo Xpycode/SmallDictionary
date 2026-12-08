@@ -4,7 +4,7 @@
 > Repair scheduling errors while preserving task IDs, completed evidence and approved scope.
 > Task state/evidence is authoritative here; TASKS links here and holds backlog/inbox.
 
-**Progress:** 4/12; external acceptance: E1, E2, E3 open.
+**Progress:** 7/12; external acceptance: E1, E2, E3 open.
 **Task states:** unchecked = pending / implemented-unverified / blocked (name gate);
 checked = complete with required evidence.
 
@@ -130,13 +130,14 @@ LaunchAway `Model/AppSettings.swift`, `onHotKeyChange` callback → rebind.
 
 ### Wave 3 (parallel — disjoint ownership; consume wave 2 interfaces)
 
-- [ ] **3.1**: Lookup engine → `Services/Fold.swift`, `Services/DictionaryStore.swift`, `Services/DictionaryModels.swift`
+- [x] **3.1**: Lookup engine → `Services/Fold.swift`, `Services/DictionaryStore.swift`, `Services/DictionaryModels.swift`
   - Depends on: 2.1 (fixture + schema)
   - External gates: none
   - Owns: `Services/`, `SmallDictionaryTests/FoldTests.swift`, `SmallDictionaryTests/DictionaryStoreTests.swift`
   - Interface: `DictionaryStore` actor, `lookup(_ query: String) async -> LookupPage` with tier results + `lang` labels, cap 50, `LookupResult {lang, headword, translations: [String], maxScore, relImportance}`; opens DB `SQLITE_OPEN_READONLY`
   - Success: FoldTests prove Swift fold ≡ SQL fold (incl. Straße→strasse, STRASSE, Häuser, über/uber, ae/oe/ue second pass); DictionaryStoreTests against fixture cover exact/prefix/substring tiers, both directions, cap, missing-DB error
   - Backpressure: `xcodebuild test -only-testing:SmallDictionaryTests/FoldTests -only-testing:SmallDictionaryTests/DictionaryStoreTests`
+  - **Complete 2026-12-08 (agent lookup-engine):** `Fold` (fold ≡ SQL fold over all 46 fixture rows; query variants = plain + digraph-collapsed, so `queue` still exact-matches while `ueber` finds `über`), `DictionaryStore` actor (exact → prefix-range `CAST(?1 || X'FF' AS TEXT)` → substring-only-below-10-hits, both variants deduped, cap 50, `SQLITE_OPEN_READONLY` + schema probe; missing/unreadable/corrupt DB → `.databaseUnavailable(reason)`, never crash/empty). 29 tests (Fold 8, DictionaryStore 21) pass; per-tier failure logged, other tiers answer; cancellation checked between tiers. API for 3.2/4.1: `DictionaryStore(databaseURL:)` / `DictionaryStore()` (bundled), `LookupPage {results, state}`, `LookupState {results, noMatch, databaseUnavailable(reason)}`.
 
 - [ ] **3.2**: Search UI + view model → `ViewModels/LookupViewModel.swift`, `Views/SearchField.swift`, `Views/ResultsList.swift`, `Views/EmptyStateView.swift`
   - Depends on: 3.1, 2.3
@@ -145,6 +146,7 @@ LaunchAway `Model/AppSettings.swift`, `onHotKeyChange` callback → rebind.
   - Interface: `LookupViewModel` (`@MainActor @Observable`): debounce ~50 ms, task cancellation of stale queries, results publishing, copy-to-pasteboard with confirmation, empty/no-match/missing-DB states; `SearchField` = NSTextField wrapper (house rule: AppKit controls), results list display-only SwiftUI
   - Success: typing in the panel shows tiered results; stale-query cancellation proven by unit test (rapid input changes → only final query's results published); copy works
   - Backpressure: `xcodebuild test -only-testing:SmallDictionaryTests/LookupViewModelTests`
+  - **Complete 2026-12-08 (agent search-ui):** `LookupViewModel` (`@MainActor @Observable`): injectable 50 ms debounce sleep, per-keystroke task cancellation with a synchronous main-actor guard so a stale page can never land after cancellation, phases idle/results/noMatch/databaseUnavailable, copy-to-injectable-pasteboard with "Copied" feedback (self-fading), `reset()` for re-summon. `SearchField` (NSTextField wrapper, live typing, no Escape interception, external-reset sync), `ResultsList` (display-only rows, per-translation + whole-result copy via click targets that never steal first responder), `EmptyStateView` (3 states, DB error never shown as "no results"). 13 tests pass with a scripted sleeper (no real-sleep flakiness) and private `NSPasteboard.withUniqueName()` (user clipboard never touched); stale-cancellation proof pins the in-flight interleaving. `LookupResult` now `Identifiable`. Composition contract for 4.1 in agent report.
 
 - [ ] **3.3**: Settings + About → `Views/SettingsView.swift`, `Views/AboutView.swift`, `Settings/SettingsWindowController.swift`
   - Depends on: 2.2 (recorder)
@@ -153,6 +155,7 @@ LaunchAway `Model/AppSettings.swift`, `onHotKeyChange` callback → rebind.
   - Interface: gear button in panel opens standard window with hotkey recorder (from 2.2) + About with WikDict/Wiktionary CC-BY-SA 4.0 attribution (link to license + wikdict.com); controls via AppKit wrappers
   - Success: recorder rebinding changes the live hotkey; attribution visible
   - Backpressure: manual verification step in 5.1 covers it (no unit tests for window UI)
+  - **Complete 2026-12-08 (agent settings-about):** `SettingsWindowController` (single reused NSWindow, `isReleasedWhenClosed = false`, idempotent `show()` with `NSApp.activate()` so the LSUIElement app can key the window, `hide()`/`toggle()`, Escape → `performClose`), `SettingsView` ("Lookup shortcut" with `HotKeyRecorderView` as-is + AppKit-backed "Reset to Default (Option-Space)"), `AboutView` (version from bundle; WikDict/Wiktionary CC-BY-SA 4.0 attribution prose + links to license and wikdict.com; links only open on click, no network). App target builds clean (zero warnings in new code); test-support framework compiles the files (build-for-testing). Live-rebind wiring (recorder → `AppSettings.shared.hotKeyBinding` → `onHotKeyChange` → AppDelegate) is task 4.1; manual window verification in 5.1.
 
 ### Wave 4 (serial integration — coordinator)
 
@@ -206,7 +209,11 @@ LaunchAway `Model/AppSettings.swift`, `onHotKeyChange` callback → rebind.
 - `RegisterEventHotKey` returns `noErr` even on silent conflicts — hotkey always re-assignable, status errors surfaced (research 2026-12-08).
 - Option-only hotkeys are rejected only for sandboxed apps on macOS 15+; SmallDictionary is non-sandboxed like LaunchAway, so Option-Space is valid (research 2026-12-08).
 - `LIKE 'x%'` scans (45 ms) on a BINARY index; use range scans for prefix; FTS5 trigram is the +13 MB fallback if substring ever exceeds budget.
-- Do not fold ä→ae in the database; "uber"→"über" breaks. Fold diacritics to base letters, ß→ss, and collapse ae/oe/ue on the query side only.
+- Do not fold ä→ae in the database; "uber"→"über" breaks. Fold diacritics to base letters, ß→ss, and collapse ae/oe/ue on the query side only — against BOTH variants (plain first), because the collapse alone mangles digraph words ("queue"→"quu").
+- Prefix upper bound must be `CAST(?1 || X'FF' AS TEXT)`: text||blob compares as BLOB in SQLite, which would silently unbound the range (wave 3, DictionaryStore).
+- In Swift source, SQL `ESCAPE '\'` must be written `ESCAPE '\\'` — `'\''` is an escaped quote, leaving an empty escape char that fails every substring prepare (wave 3).
+- Actors do not support `convenience init`; use two designated initializers (wave 3).
+- Xcode Debug builds here use the debug-dylib layout: the main executable is a stub whose hash is unchanged across waves; hash `SmallDictionary.debug.dylib` for artifact identity (wave 3 handoff).
 
 ## Blocked Tasks
 (none)
@@ -218,7 +225,8 @@ LaunchAway `Model/AppSettings.swift`, `onHotKeyChange` callback → rebind.
 | Wave / task IDs | Assignments or serial reason | Validation / evidence | Commits or exception | Remaining gates / next action or stop reason |
 |---|---|---|---|---|
 | 1 / 1.1 | Coordinator (shared build resource; single task wave per plan) | `xcodegen generate` OK; Debug build SUCCEEDED; test suite passed (ScaffoldSmokeTests 1/1); Release build SUCCEEDED (signing deferred to 5.2); built plist LSUIElement=true, bundle id + 15.0 min verified; launched fresh artifact, ran as agent, quit cleanly (SIGTERM, PID 44239) | `abe7d0e` | Wave 2 ready (2.1, 2.2, 2.3 parallel); execution paused at user wave boundary |
-| 2 / 2.1, 2.2, 2.3 | Three parallel fresh-context agents, disjoint ownership (data-pipeline, hotkey, panel); coordinator owned .gitignore fixture exception + integration build | 2.1: scripts green, 275,549 rows, 23.3 MB, integrity ok, timings ≤ 8.6 ms; fixture 46 rows verified. 2.2: 57 tests pass. 2.3: 6 tests pass. Integrated: `xcodegen generate` + Debug build SUCCEEDED, full suite 64/64 in 1.17 s, Release build SUCCEEDED (CODE_SIGNING_ALLOWED=NO); coordinator re-verified DB row count/sanity/integrity independently. Only expected warning: AppIcon unassigned (fixed by 4.2) | `<this commit>` | Wave 3 ready (3.1 needs 2.1 fixture ✓; 3.2 needs 3.1+2.3; 3.3 needs 2.2 ✓ — 3.1 and 3.3 parallel, then 3.2); execution paused at user wave boundary |
+| 2 / 2.1, 2.2, 2.3 | Three parallel fresh-context agents, disjoint ownership (data-pipeline, hotkey, panel); coordinator owned .gitignore fixture exception + integration build | 2.1: scripts green, 275,549 rows, 23.3 MB, integrity ok, timings ≤ 8.6 ms; fixture 46 rows verified. 2.2: 57 tests pass. 2.3: 6 tests pass. Integrated: `xcodegen generate` + Debug build SUCCEEDED, full suite 64/64 in 1.17 s, Release build SUCCEEDED (CODE_SIGNING_ALLOWED=NO); coordinator re-verified DB row count/sanity/integrity independently. Only expected warning: AppIcon unassigned (fixed by 4.2) | `a92c8f5` | Wave 3 ready (3.1 needs 2.1 fixture ✓; 3.2 needs 3.1+2.3; 3.3 needs 2.2 ✓ — 3.1 and 3.3 parallel, then 3.2); execution paused at user wave boundary |
+| 3 / 3.1, 3.3, then 3.2 | Parallel fresh-context agents (lookup-engine, settings-about), then search-ui after 3.1's frozen interface; coordinator owned generation/build/git | 3.1: 29 tests (Fold 8 + DictionaryStore 21) pass; fold ≡ SQL over all fixture rows; variants keep `queue` and `ueber`→`über` both working. 3.3: app target BUILD SUCCEEDED, zero warnings in new code; Checks scheme is build-for-testing only (used `build-for-testing`, green). 3.2: 13 tests pass, stale-cancellation proof + private pasteboards. Integrated (coordinator): `xcodegen generate` + full suite **106/106** in 1.45 s, Debug + Release builds SUCCEEDED (CODE_SIGNING_ALLOWED=NO); only expected AppIcon warning (4.2). Coordinator re-read all diffs vs task criteria | `bd244c9` | Wave 4 ready (4.1 needs 2.2 ✓ 2.3 ✓ 3.1 ✓ 3.2 ✓ 3.3 ✓; 4.2 needs only 1.1 ✓ but gated by E3 branding — placeholder icon still due in 4.2); execution paused at user wave boundary |
 <!-- Updated by /execute as waves complete; do not prefill completions. |
 
 ---
