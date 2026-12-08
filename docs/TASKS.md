@@ -13,6 +13,12 @@ All v1 backlog items from the spec are now plan tasks (2.1 data pipeline, 2.2 ho
 4.2 placeholder icon, 5.1 verification, 5.2 release pipeline).
 
 ## Inbox
+- Candidate features (discussed 2026-12-08, user asked for ideas beyond updates/themes;
+  user picks before any wave): selection-lookup hotkey (look up the selected word in the
+  frontmost app — top pick, needs Accessibility permission), lookup history in the idle
+  bar, per-sense translations from the bundled WikDict `translation` table;
+  second tier: favorites with CSV export, App Intents/Shortcuts action, one-edit typo
+  fallback ("did you mean"), VoiceOver accessibility pass.
 - App icon (02_Design) — decide design later.
 - LICENSE file choice for app code (data license is CC-BY-SA regardless) — user decision.
 - 2026-12-08 (wave 2, unconfirmed observation): WikDict headword noise — HTML markup

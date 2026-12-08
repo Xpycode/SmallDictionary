@@ -32,7 +32,9 @@
   lame vs LaunchAway"): flat search bar with glyph + quiet gear, Spotlight-style panel that
   grows with results, rounded selection/hover fills, hidden scrollbars, arrow-key
   selection with Return copying the highlighted row's translation. 121/121 tests (15 new,
-  one caught a real resize defect), clean Debug + Release builds; fresh build handed off
+  one caught a real resize defect), clean Debug + Release builds. Trial feedback then
+  fixed: oversized gear, Command-A select-all, Command-Comma settings, Command-W close —
+  all self-handled key equivalents (the agent app has no menu bar). Fresh build handed off
   (old instance quit gracefully, new verified running).
 - **2026-12-08 (wave 5):** Automated verification green: clean Debug + Release builds, 106/106
   tests, network-API grep 0 matches, binary links no network framework, 20-query latency spot
