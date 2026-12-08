@@ -1,0 +1,335 @@
+import XCTest
+import Darwin
+@testable import SmallDictionaryTestSupport
+
+/// DictionaryStoreTests — exercises the lookup engine against the committed
+/// fixture (fixture.sqlite3, 46 rows), covering the three query tiers, both
+/// lookup directions, the 50-row cap, trans_list parsing and the missing /
+/// corrupt database error states. All temp files live in per-test unique paths
+/// under NSTemporaryDirectory — production and shared state is never touched.
+final class DictionaryStoreTests: XCTestCase {
+
+    // MARK: - Expected fixture results
+    //
+    // The fixture is committed and stable, so exact expected sequences are the
+    // strongest assertions. Tier order first (exact → prefix → substring),
+    // max_score DESC within a tier, written_rep as deterministic tiebreak.
+
+    /// "haus": exact (Haus), prefix (häuslich), then substring fallback
+    /// (Bauernhaus 110, zu Hause 14, nach Hause 12).
+    private let hausHeadwords = ["Haus", "häuslich", "Bauernhaus", "zu Hause", "nach Hause"]
+
+    // MARK: - Fixtures
+
+    private var fixtureURL: URL {
+        get throws {
+            try XCTUnwrap(
+                Bundle(for: DictionaryStoreTests.self).url(forResource: "fixture", withExtension: "sqlite3"),
+                "fixture.sqlite3 is missing from the test bundle resources."
+            )
+        }
+    }
+
+    /// Unique, never-existing path (missing-DB error state).
+    private var missingDatabaseURL: URL {
+        FileManager.default.temporaryDirectory
+            .appendingPathComponent("sd-store-tests-missing-\(UUID().uuidString).sqlite3")
+    }
+
+    /// Unique writable temp path (corrupt / unreadable DB tests).
+    private var temporaryDatabaseURL: URL {
+        FileManager.default.temporaryDirectory
+            .appendingPathComponent("sd-store-tests-temp-\(UUID().uuidString).sqlite3")
+    }
+
+    // MARK: - Tier 1: exact
+
+    func testExactMatchGermanHeadword() async throws {
+        let store = DictionaryStore(databaseURL: try fixtureURL)
+
+        let page = await store.lookup("haus")
+
+        XCTAssertEqual(page.state, .results)
+        XCTAssertEqual(page.results.map(\.headword), hausHeadwords)
+
+        let haus = try XCTUnwrap(page.results.first)
+        XCTAssertEqual(haus.lang, .german)
+        XCTAssertEqual(haus.headword, "Haus")
+        XCTAssertEqual(haus.translations, ["house", "home", "household", "family", "shell", "bod"])
+        XCTAssertEqual(haus.maxScore, 267.5)
+        XCTAssertEqual(haus.relImportance ?? 0, 3.2896123111492099, accuracy: 1e-12)
+    }
+
+    func testExactMatchEnglishHeadword() async throws {
+        let store = DictionaryStore(databaseURL: try fixtureURL)
+
+        let page = await store.lookup("house")
+
+        XCTAssertEqual(page.state, .results)
+        XCTAssertEqual(page.results.map(\.headword), ["house"])
+        let house = try XCTUnwrap(page.results.first)
+        XCTAssertEqual(house.lang, .english)
+        XCTAssertEqual(house.translations, ["Haus", "beherbergen", "Kammer", "unterbringen", "Mutter, Vater, Kind"])
+        XCTAssertEqual(house.maxScore, 266.1)
+    }
+
+    func testExactMatchIgnoresSurroundingWhitespaceAndCase() async throws {
+        let store = DictionaryStore(databaseURL: try fixtureURL)
+
+        let page = await store.lookup("  Haus  ")
+
+        XCTAssertEqual(page.state, .results)
+        XCTAssertEqual(page.results.map(\.headword), hausHeadwords)
+    }
+
+    // MARK: - Tier 2: prefix
+
+    func testPrefixRangeRanksByMaxScore() async throws {
+        let store = DictionaryStore(databaseURL: try fixtureURL)
+
+        // Exact: none. Prefix "ho": house (266.1) before home (184.6);
+        // substring fallback then adds "(Daten) holen" (12.0).
+        let page = await store.lookup("ho")
+
+        XCTAssertEqual(page.state, .results)
+        XCTAssertEqual(page.results.map(\.headword), ["house", "home", "(Daten) holen"])
+        XCTAssertEqual(page.results.first?.lang, .english)
+    }
+
+    func testPrefixTierOrdersBeforeSubstringEvenWithLowerScores() async throws {
+        let store = DictionaryStore(databaseURL: try fixtureURL)
+
+        // Prefix hit "über" (171.0) must lead the page although the substring
+        // tier then surfaces higher-scoring rows like Haus (267.5):
+        // results are ordered by tier first, max_score second.
+        let page = await store.lookup("u")
+
+        XCTAssertEqual(page.state, .results)
+        XCTAssertEqual(
+            page.results.prefix(6).map(\.headword),
+            ["über", "Haus", "house", "häuslich", "Bauernhaus", "zu Hause"]
+        )
+        // Mixed directions in one page: both German and English headwords.
+        XCTAssertTrue(page.results.contains { $0.lang == .german })
+        XCTAssertTrue(page.results.contains { $0.lang == .english })
+        // Deduplicated across tiers.
+        XCTAssertEqual(Set(page.results.map(\.headword)).count, page.results.count)
+    }
+
+    // MARK: - Tier 3: substring fallback
+
+    func testSubstringRunsWhenDirectTiersFindNothing() async throws {
+        let store = DictionaryStore(databaseURL: try fixtureURL)
+
+        // "aus" matches no fold exactly or as a prefix; the substring tier
+        // finds it inside Haus, häuslich, Bauernhaus, zu Hause, …
+        let page = await store.lookup("aus")
+
+        XCTAssertEqual(page.state, .results)
+        XCTAssertEqual(
+            page.results.map(\.headword),
+            ["Haus", "häuslich", "Bauernhaus", "zu Hause", "(Beruf) ausüben", "(Charaker) ausloten", "nach Hause"]
+        )
+    }
+
+    func testSubstringIsSkippedWhenDirectTiersFoundEnough() async throws {
+        // Threshold 2: "haus" already yields two direct hits, so the substring
+        // tier must NOT run — no Bauernhaus / nach Hause in the page.
+        let store = DictionaryStore(
+            databaseURL: try fixtureURL,
+            substringFallbackThreshold: 2
+        )
+
+        let page = await store.lookup("haus")
+
+        XCTAssertEqual(page.state, .results)
+        XCTAssertEqual(page.results.map(\.headword), ["Haus", "häuslich"])
+    }
+
+    // MARK: - Result cap
+
+    func testResultLimitCapsTotalRows() async throws {
+        let store = DictionaryStore(databaseURL: try fixtureURL, resultLimit: 3)
+
+        let page = await store.lookup("haus")
+
+        XCTAssertEqual(page.state, .results)
+        XCTAssertEqual(page.results.map(\.headword), ["Haus", "häuslich", "Bauernhaus"])
+    }
+
+    func testDefaultResultLimitIsFifty() {
+        XCTAssertEqual(DictionaryStore.defaultResultLimit, 50, "Plan: cap at 50 rows per lookup.")
+    }
+
+    // MARK: - Query-side digraph collapse (edge case)
+
+    func testUeberFindsUeberViaCollapsedVariant() async throws {
+        let store = DictionaryStore(databaseURL: try fixtureURL)
+
+        // "ueber" never appears as a fold — the hit comes from the collapsed
+        // query variant "uber".
+        let page = await store.lookup("ueber")
+        XCTAssertEqual(page.state, .results)
+        XCTAssertEqual(page.results.map(\.headword), ["über"])
+
+        // The plain spelling works directly.
+        let plain = await store.lookup("uber")
+        XCTAssertEqual(plain.results.map(\.headword), ["über"])
+    }
+
+    func testDigraphWordStillExactMatchesItsPlainFold() async throws {
+        let store = DictionaryStore(databaseURL: try fixtureURL)
+
+        // "bauernhaus" contains a legitimate "ue": collapsing it would give
+        // "baurnhaus" (no such fold). The plain variant must still find the
+        // row — this is the "queue"-class edge case on real fixture data.
+        let page = await store.lookup("bauernhaus")
+
+        XCTAssertEqual(page.state, .results)
+        XCTAssertEqual(page.results.map(\.headword), ["Bauernhaus"])
+        XCTAssertEqual(page.results.first?.translations, ["farmhouse"])
+    }
+
+    // MARK: - No match / empty queries
+
+    func testGibberishYieldsNoMatch() async throws {
+        let store = DictionaryStore(databaseURL: try fixtureURL)
+
+        let page = await store.lookup("qqqqzzzz")
+
+        XCTAssertEqual(page.state, .noMatch)
+        XCTAssertTrue(page.results.isEmpty, "noMatch must never smuggle results along.")
+    }
+
+    func testEmptyAndWhitespaceQueriesYieldNoMatch() async throws {
+        let store = DictionaryStore(databaseURL: try fixtureURL)
+
+        for query in ["", "   ", "\t"] {
+            let page = await store.lookup(query)
+            XCTAssertEqual(page.state, .noMatch, "Query \(query.debugDescription) must not range-scan the table.")
+            XCTAssertTrue(page.results.isEmpty)
+        }
+    }
+
+    // MARK: - NULL score columns
+
+    func testNullRelImportanceIsPreservedAsNil() async throws {
+        let store = DictionaryStore(databaseURL: try fixtureURL)
+
+        let page = await store.lookup("himmel")
+
+        XCTAssertEqual(page.state, .results)
+        let row = try XCTUnwrap(page.results.first)
+        // The fixture's written_rep literally contains the double quotes.
+        XCTAssertEqual(row.headword, "\"Himmel, Herrgott, Sakrament\"")
+        XCTAssertEqual(row.maxScore, 12.0)
+        XCTAssertNil(row.relImportance, "A NULL rel_importance must surface as nil, not as 0.")
+    }
+
+    // MARK: - trans_list parsing
+
+    func testTransListParserDropsBlanksAndTrims() {
+        XCTAssertEqual(TransListParser.parse(" house | home ||  | bod "), ["house", "home", "bod"])
+        XCTAssertEqual(TransListParser.parse("Haus"), ["Haus"])
+        XCTAssertEqual(TransListParser.parse(" | | "), [])
+        XCTAssertEqual(TransListParser.parse(""), [])
+    }
+
+    // MARK: - Database error states
+
+    func testMissingDatabaseSurfacesUnavailableState() async {
+        let store = DictionaryStore(databaseURL: missingDatabaseURL)
+
+        let page = await store.lookup("haus")
+
+        guard case .databaseUnavailable(let reason) = page.state else {
+            return XCTFail("A missing DB must surface as .databaseUnavailable, got \(page.state).")
+        }
+        XCTAssertTrue(page.results.isEmpty)
+        XCTAssertFalse(reason.isEmpty, "The unavailable state must carry a diagnostic reason.")
+    }
+
+    func testCorruptDatabaseSurfacesUnavailableState() async throws {
+        let url = temporaryDatabaseURL
+        try "This is definitely not a SQLite database.".write(to: url, atomically: true, encoding: .utf8)
+        defer { remove(url.path) }  // best-effort cleanup of this test's own file
+
+        let store = DictionaryStore(databaseURL: url)
+
+        let page = await store.lookup("haus")
+
+        guard case .databaseUnavailable(let reason) = page.state else {
+            return XCTFail("A corrupt DB must surface as .databaseUnavailable, got \(page.state).")
+        }
+        XCTAssertTrue(page.results.isEmpty)
+        XCTAssertFalse(reason.isEmpty)
+    }
+
+    func testUnreadableDatabaseSurfacesUnavailableState() async throws {
+        let url = temporaryDatabaseURL
+        try "byte soup".write(to: url, atomically: true, encoding: .utf8)
+        defer {
+            chmod(url.path, 0o644)  // restore mode so removal always succeeds
+            remove(url.path)
+        }
+        XCTAssertEqual(chmod(url.path, 0o000), 0, "Test precondition: make the file unreadable.")
+
+        let store = DictionaryStore(databaseURL: url)
+
+        let page = await store.lookup("haus")
+
+        guard case .databaseUnavailable = page.state else {
+            return XCTFail("An unreadable DB must surface as .databaseUnavailable, got \(page.state).")
+        }
+        XCTAssertTrue(page.results.isEmpty)
+    }
+
+    func testBundledConvenienceInitIsUnavailableInTestHost() async {
+        // The test host's Bundle.main has no Dictionary.sqlite3 — the
+        // convenience initializer must degrade to the unavailable state,
+        // not crash.
+        let store = DictionaryStore()
+
+        let page = await store.lookup("haus")
+
+        guard case .databaseUnavailable = page.state else {
+            return XCTFail("Expected .databaseUnavailable without a bundled DB, got \(page.state).")
+        }
+    }
+
+    // MARK: - Cancellation & concurrency safety
+
+    func testConcurrentLookupsReturnConsistentResults() async throws {
+        let store = DictionaryStore(databaseURL: try fixtureURL)
+        // Local copy: the @Sendable group closures must not capture the
+        // non-Sendable test self.
+        let expected = hausHeadwords
+
+        await withTaskGroup(of: LookupPage.self) { group in
+            for _ in 0..<20 {
+                group.addTask { await store.lookup("haus") }
+            }
+            var pages = 0
+            for await page in group {
+                pages += 1
+                XCTAssertEqual(page.state, .results)
+                XCTAssertEqual(page.results.map(\.headword), expected)
+            }
+            XCTAssertEqual(pages, 20)
+        }
+    }
+
+    func testCancelledLookupLeavesStoreUsable() async throws {
+        let store = DictionaryStore(databaseURL: try fixtureURL)
+
+        let cancelled = Task { await store.lookup("haus") }
+        cancelled.cancel()
+        _ = await cancelled.value  // must not trap, whatever it managed to compute
+
+        // The store has no shared mutable state to corrupt: the next lookup
+        // still returns the full, correctly ordered page.
+        let page = await store.lookup("haus")
+        XCTAssertEqual(page.state, .results)
+        XCTAssertEqual(page.results.map(\.headword), hausHeadwords)
+    }
+}

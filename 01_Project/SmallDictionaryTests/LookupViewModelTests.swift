@@ -1,0 +1,441 @@
+import AppKit
+import XCTest
+@testable import SmallDictionaryTestSupport
+
+/// File-scope alias: `CopyTarget` nests inside `LookupViewModel`.
+private typealias CopyTarget = LookupViewModel.CopyTarget
+
+/// LookupViewModelTests — exercises the debounced search pipeline, stale-query
+/// cancellation, all published states, copy-to-pasteboard and reset against
+/// the committed fixture store.
+///
+/// Determinism: the view model's debounce and copy-confirmation delays both
+/// run through the injected `sleep` closure, which the `ScriptedSleeper`
+/// below stands in for. Every "sleep" suspends until the test explicitly
+/// releases it, so no test ever really waits and no interleaving is left to
+/// chance. The pasteboard is always a private `NSPasteboard.withUniqueName()`
+/// — the user's real clipboard is never touched.
+@MainActor
+final class LookupViewModelTests: XCTestCase {
+
+    // MARK: - Expected fixture results
+    //
+    // The fixture is committed and stable, so exact expected sequences are
+    // the strongest assertions (see DictionaryStoreTests for the same data).
+
+    /// "haus": exact, prefix, then substring fallback.
+    private let hausHeadwords = ["Haus", "häuslich", "Bauernhaus", "zu Hause", "nach Hause"]
+
+    /// "house": a single English exact hit — a different result page from
+    /// "haus", which is what the stale-cancellation proof needs.
+    private let houseHeadwords = ["house"]
+
+    // MARK: - Fixtures
+
+    private var fixtureURL: URL {
+        get throws {
+            try XCTUnwrap(
+                Bundle(for: LookupViewModelTests.self).url(forResource: "fixture", withExtension: "sqlite3"),
+                "fixture.sqlite3 is missing from the test bundle resources."
+            )
+        }
+    }
+
+    /// Unique, never-existing path (database-unavailable error state).
+    private var missingDatabaseURL: URL {
+        FileManager.default.temporaryDirectory
+            .appendingPathComponent("sd-vm-tests-missing-\(UUID().uuidString).sqlite3")
+    }
+
+    // MARK: - Factory
+
+    /// Builds a view model wired to the fixture store, a private pasteboard
+    /// and a scripted sleeper, plus the sleeper itself for test control.
+    private func makeViewModel(
+        store: DictionaryStore? = nil,
+        pasteboard: NSPasteboard = NSPasteboard.withUniqueName()
+    ) throws -> (viewModel: LookupViewModel, sleeper: ScriptedSleeper) {
+        let sleeper = ScriptedSleeper()
+        let resolvedStore = try store ?? DictionaryStore(databaseURL: fixtureURL)
+        let viewModel = LookupViewModel(
+            store: resolvedStore,
+            pasteboard: pasteboard,
+            sleep: { try await sleeper.sleepOnce($0) }
+        )
+        return (viewModel, sleeper)
+    }
+
+    /// Drives one full search: waits for the debounce sleep request, releases
+    /// it, then awaits the pipeline task so the published state is final.
+    private func runSearch(on viewModel: LookupViewModel, sleeper: ScriptedSleeper) async {
+        await sleeper.waitForRequests(1)
+        sleeper.releaseAll()
+        await viewModel.searchTask?.value
+    }
+
+    // MARK: - Initial & empty-input state
+
+    func testInitialStateIsIdleWithNoResults() async throws {
+        let pasteboard = NSPasteboard.withUniqueName()
+        let (viewModel, _) = try makeViewModel(pasteboard: pasteboard)
+
+        XCTAssertEqual(viewModel.phase, .idle)
+        XCTAssertEqual(viewModel.query, "")
+        XCTAssertTrue(viewModel.results.isEmpty)
+        XCTAssertNil(viewModel.lastCopied)
+    }
+
+    func testEmptyAndWhitespaceInputStayIdleAndScheduleNothing() async throws {
+        let pasteboard = NSPasteboard.withUniqueName()
+        let (viewModel, sleeper) = try makeViewModel(pasteboard: pasteboard)
+
+        for blank in ["", "   ", "\t"] {
+            viewModel.query = blank
+        }
+        await Task.yield()
+
+        XCTAssertEqual(viewModel.phase, .idle, "Blank input must stay in the start state, never no-match.")
+        XCTAssertTrue(viewModel.results.isEmpty)
+        XCTAssertEqual(sleeper.pendingCount, 0, "No debounce sleep may be requested for blank input.")
+    }
+
+    func testClearingInputReturnsToIdleAndDropsResults() async throws {
+        let pasteboard = NSPasteboard.withUniqueName()
+        let (viewModel, sleeper) = try makeViewModel(pasteboard: pasteboard)
+
+        viewModel.query = "haus"
+        await runSearch(on: viewModel, sleeper: sleeper)
+        XCTAssertEqual(viewModel.phase, .results)
+
+        viewModel.query = ""
+
+        XCTAssertEqual(viewModel.phase, .idle)
+        XCTAssertTrue(viewModel.results.isEmpty)
+        XCTAssertEqual(sleeper.pendingCount, 0, "Clearing the field must not schedule a new search.")
+    }
+
+    // MARK: - Debounce
+
+    func testLookupFiresOnlyAfterDebounceQuietPeriod() async throws {
+        let pasteboard = NSPasteboard.withUniqueName()
+        let (viewModel, sleeper) = try makeViewModel(pasteboard: pasteboard)
+
+        viewModel.query = "haus"
+        await sleeper.waitForRequests(1)
+
+        // The debounce sleep is pending — nothing has been published yet.
+        XCTAssertEqual(viewModel.phase, .idle)
+        XCTAssertTrue(viewModel.results.isEmpty)
+        XCTAssertEqual(sleeper.pendingDurations, [LookupViewModel.defaultDebounceInterval])
+
+        sleeper.releaseAll()
+        await viewModel.searchTask?.value
+
+        XCTAssertEqual(viewModel.phase, .results)
+        XCTAssertEqual(viewModel.results.map(\.headword), hausHeadwords)
+    }
+
+    func testRapidTypingPublishesOnlyFinalQueryResults() async throws {
+        let pasteboard = NSPasteboard.withUniqueName()
+        let (viewModel, sleeper) = try makeViewModel(pasteboard: pasteboard)
+
+        // Four keystrokes without any quiet period between them: each one
+        // cancels the previous pipeline task before it can fire.
+        for query in ["h", "ha", "hau", "haus"] {
+            viewModel.query = query
+        }
+        await sleeper.waitForRequests(1)
+
+        // Only the final keystroke's task survived cancellation long enough
+        // to request its debounce sleep (the view model checks cancellation
+        // before sleeping), so exactly one lookup will run.
+        XCTAssertEqual(sleeper.pendingCount, 1)
+        XCTAssertEqual(sleeper.pendingDurations, [LookupViewModel.defaultDebounceInterval])
+
+        sleeper.releaseAll()
+        await viewModel.searchTask?.value
+
+        XCTAssertEqual(viewModel.phase, .results)
+        XCTAssertEqual(
+            viewModel.results.map(\.headword),
+            hausHeadwords,
+            "Only the final query's page may be published."
+        )
+    }
+
+    // MARK: - Stale-query cancellation (required proof)
+
+    func testStaleInFlightLookupCannotOverwriteNewerResults() async throws {
+        let pasteboard = NSPasteboard.withUniqueName()
+        let (viewModel, sleeper) = try makeViewModel(pasteboard: pasteboard)
+
+        // 1. The first query's debounce elapses and its lookup starts.
+        viewModel.query = "haus"
+        let staleTask = viewModel.searchTask
+        await sleeper.waitForRequests(1)
+        sleeper.releaseAll()
+        // The woken task was enqueued on the main actor before this test
+        // continuation, so one yield lets it run first and suspend inside
+        // store.lookup("haus") — genuinely in flight, page not yet applied.
+        await Task.yield()
+        XCTAssertNotNil(staleTask)
+
+        // 2. A new keystroke arrives while that lookup is in flight.
+        viewModel.query = "house"
+
+        // 3. The newer query's debounce elapses and it publishes.
+        await sleeper.waitForRequests(1)
+        sleeper.releaseAll()
+        await viewModel.searchTask?.value
+        XCTAssertEqual(viewModel.phase, .results)
+        XCTAssertEqual(viewModel.results.map(\.headword), houseHeadwords)
+
+        // 4. Only now does the cancelled stale lookup settle — its page
+        //    exists and arrives late, but it must NOT overwrite the newer
+        //    results.
+        await staleTask?.value
+
+        XCTAssertEqual(viewModel.phase, .results, "The stale page must never replace the newer state.")
+        XCTAssertEqual(viewModel.results.map(\.headword), houseHeadwords)
+    }
+
+    func testResetDuringPendingDebounceCancelsSearch() async throws {
+        let pasteboard = NSPasteboard.withUniqueName()
+        let (viewModel, sleeper) = try makeViewModel(pasteboard: pasteboard)
+
+        viewModel.query = "haus"
+        let pendingTask = viewModel.searchTask
+        await sleeper.waitForRequests(1)
+
+        viewModel.reset()
+        XCTAssertEqual(viewModel.query, "")
+        XCTAssertEqual(viewModel.phase, .idle)
+        XCTAssertTrue(viewModel.results.isEmpty)
+
+        // Wake the cancelled debounce task: it must drop its search without
+        // publishing anything.
+        sleeper.releaseAll()
+        await pendingTask?.value
+
+        XCTAssertEqual(viewModel.phase, .idle)
+        XCTAssertTrue(viewModel.results.isEmpty)
+    }
+
+    // MARK: - No-match & database-unavailable states
+
+    func testNoMatchSurfacesAsNoMatchPhase() async throws {
+        let pasteboard = NSPasteboard.withUniqueName()
+        let (viewModel, sleeper) = try makeViewModel(pasteboard: pasteboard)
+
+        viewModel.query = "qqqqzzzz"
+        await runSearch(on: viewModel, sleeper: sleeper)
+
+        XCTAssertEqual(viewModel.phase, .noMatch)
+        XCTAssertTrue(viewModel.results.isEmpty, "noMatch must never smuggle results along.")
+    }
+
+    func testUnavailableDatabaseSurfacesReasonDistinctFromNoMatch() async throws {
+        let pasteboard = NSPasteboard.withUniqueName()
+        let store = DictionaryStore(databaseURL: missingDatabaseURL)
+        let (viewModel, sleeper) = try makeViewModel(store: store, pasteboard: pasteboard)
+
+        viewModel.query = "haus"
+        await runSearch(on: viewModel, sleeper: sleeper)
+
+        guard case .databaseUnavailable(let reason) = viewModel.phase else {
+            return XCTFail(
+                "A missing DB must surface as .databaseUnavailable, never as no-match; got \(viewModel.phase)."
+            )
+        }
+        XCTAssertFalse(reason.isEmpty, "The error state must carry the store's diagnostic reason.")
+        XCTAssertTrue(viewModel.results.isEmpty)
+    }
+
+    // MARK: - Copy
+
+    func testCopyWholeResultWritesToInjectedPasteboardAndFadesFeedback() async throws {
+        let pasteboard = NSPasteboard.withUniqueName()
+        let (viewModel, sleeper) = try makeViewModel(pasteboard: pasteboard)
+
+        viewModel.query = "haus"
+        await runSearch(on: viewModel, sleeper: sleeper)
+        let haus = try XCTUnwrap(viewModel.results.first)
+
+        viewModel.copyResult(haus)
+        let confirmation = viewModel.confirmationTask
+
+        XCTAssertEqual(
+            pasteboard.string(forType: .string),
+            "Haus: house | home | household | family | shell | bod"
+        )
+        XCTAssertEqual(viewModel.lastCopied, CopyTarget(resultID: haus.id, translationIndex: nil))
+
+        // The confirmation fades once its delay elapses.
+        await sleeper.waitForRequests(1)
+        sleeper.releaseAll()
+        await confirmation?.value
+
+        XCTAssertNil(viewModel.lastCopied)
+    }
+
+    func testCopySingleTranslationWritesJustThatTranslation() async throws {
+        let pasteboard = NSPasteboard.withUniqueName()
+        let (viewModel, sleeper) = try makeViewModel(pasteboard: pasteboard)
+
+        viewModel.query = "haus"
+        await runSearch(on: viewModel, sleeper: sleeper)
+        let haus = try XCTUnwrap(viewModel.results.first)
+
+        viewModel.copyTranslation(1, of: haus)
+        let confirmation = viewModel.confirmationTask
+
+        XCTAssertEqual(pasteboard.string(forType: .string), "home")
+        XCTAssertEqual(viewModel.lastCopied, CopyTarget(resultID: haus.id, translationIndex: 1))
+
+        // Housekeeping: let the confirmation task finish so nothing dangles.
+        await sleeper.waitForRequests(1)
+        sleeper.releaseAll()
+        await confirmation?.value
+    }
+
+    func testNewCopySupersedesOldConfirmationFeedback() async throws {
+        let pasteboard = NSPasteboard.withUniqueName()
+        let (viewModel, sleeper) = try makeViewModel(pasteboard: pasteboard)
+
+        viewModel.query = "haus"
+        await runSearch(on: viewModel, sleeper: sleeper)
+        let haus = try XCTUnwrap(viewModel.results.first, "Fixture 'haus' page must have a first row.")
+
+        // First copy and its confirmation delay starts ticking.
+        viewModel.copyTranslation(0, of: haus)
+        await sleeper.waitForRequests(1)
+        let staleConfirmation = viewModel.confirmationTask
+
+        // A second copy supersedes the first one's confirmation.
+        viewModel.copyResult(haus)
+        XCTAssertEqual(
+            viewModel.lastCopied,
+            CopyTarget(resultID: haus.id, translationIndex: nil),
+            "The newer copy must own the feedback immediately."
+        )
+
+        // Let the OLD (cancelled) confirmation's delay elapse first: it must
+        // not clear the newer feedback.
+        sleeper.releaseFirst()
+        await staleConfirmation?.value
+        XCTAssertEqual(
+            viewModel.lastCopied,
+            CopyTarget(resultID: haus.id, translationIndex: nil),
+            "A cancelled confirmation must not clear the newer copy's feedback."
+        )
+
+        // Then let the active confirmation elapse: feedback fades.
+        await sleeper.waitForRequests(1)
+        sleeper.releaseAll()
+        await viewModel.confirmationTask?.value
+        XCTAssertNil(viewModel.lastCopied)
+    }
+
+    // MARK: - Reset
+
+    func testResetClearsEverything() async throws {
+        let pasteboard = NSPasteboard.withUniqueName()
+        let (viewModel, sleeper) = try makeViewModel(pasteboard: pasteboard)
+
+        viewModel.query = "haus"
+        await runSearch(on: viewModel, sleeper: sleeper)
+        let haus = try XCTUnwrap(viewModel.results.first)
+        viewModel.copyTranslation(0, of: haus)
+
+        viewModel.reset()
+
+        XCTAssertEqual(viewModel.query, "")
+        XCTAssertEqual(viewModel.phase, .idle)
+        XCTAssertTrue(viewModel.results.isEmpty)
+        XCTAssertNil(viewModel.lastCopied)
+
+        // Wake anything still suspended (a cancelled confirmation, if it had
+        // started): a cancelled task must never resurrect state.
+        sleeper.releaseAll()
+        await Task.yield()
+
+        XCTAssertEqual(viewModel.phase, .idle)
+        XCTAssertTrue(viewModel.results.isEmpty)
+    }
+}
+
+// MARK: - ScriptedSleeper (private test helper)
+
+/// Deterministic, manually-released stand-in for `Task.sleep`: every request
+/// suspends until the test releases it (FIFO order), so the debounce and
+/// confirmation timelines are fully under the test's control. The class is
+/// thread-safe because the closure runs inside the view model's tasks, not
+/// on the test's main actor.
+private final class ScriptedSleeper: @unchecked Sendable {
+
+    private struct Request {
+        let duration: Duration
+        let continuation: CheckedContinuation<Void, Error>
+    }
+
+    private struct Waiter {
+        let threshold: Int
+        let continuation: CheckedContinuation<Void, Never>
+    }
+
+    private let lock = NSLock()
+    private var pending: [Request] = []
+    private var waiters: [Waiter] = []
+
+    /// The `sleep` closure to inject into the view model.
+    func sleepOnce(_ duration: Duration) async throws {
+        try await withCheckedThrowingContinuation { continuation in
+            let readyWaiters: [Waiter]
+            lock.lock()
+            pending.append(Request(duration: duration, continuation: continuation))
+            readyWaiters = waiters.filter { $0.threshold <= pending.count }
+            waiters.removeAll { $0.threshold <= pending.count }
+            lock.unlock()
+            readyWaiters.forEach { $0.continuation.resume() }
+        }
+    }
+
+    /// Suspends until at least `count` sleep requests are pending.
+    func waitForRequests(_ count: Int) async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            lock.lock()
+            if pending.count >= count {
+                lock.unlock()
+                continuation.resume()
+                return
+            }
+            waiters.append(Waiter(threshold: count, continuation: continuation))
+            lock.unlock()
+        }
+    }
+
+    /// Releases every pending sleep at once.
+    func releaseAll() {
+        lock.lock()
+        let requests = pending
+        pending = []
+        lock.unlock()
+        requests.forEach { $0.continuation.resume() }
+    }
+
+    /// Releases only the oldest pending sleep (FIFO).
+    func releaseFirst() {
+        lock.lock()
+        let request = pending.isEmpty ? nil : pending.removeFirst()
+        lock.unlock()
+        request?.continuation.resume()
+    }
+
+    var pendingCount: Int {
+        lock.withLock { pending.count }
+    }
+
+    var pendingDurations: [Duration] {
+        lock.withLock { pending.map(\.duration) }
+    }
+}
