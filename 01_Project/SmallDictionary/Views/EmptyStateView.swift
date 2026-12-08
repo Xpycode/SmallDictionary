@@ -1,10 +1,10 @@
 import SwiftUI
 
-/// The non-results states of the lookup panel — empty input (start), no
-/// match, and database error — each with short plain-language copy. In
-/// `.results` it renders nothing; the caller shows the results list instead.
-/// Fills the offered space and centers its message (the panel's hosting view
-/// owns sizing, so views must not propose their own size).
+/// The non-results states of the lookup panel (wave 6 restyle):
+/// `.idle` renders nothing (the panel collapses to the bare search bar,
+/// Spotlight-style); `.noMatch` is a compact "no matches" row; a database
+/// error is a fixed-height message block. In `.results` it renders nothing;
+/// the caller shows the results list instead.
 struct EmptyStateView: View {
 
     let viewModel: LookupViewModel
@@ -18,15 +18,24 @@ struct EmptyStateView: View {
     private var content: some View {
         switch viewModel.phase {
         case .idle:
-            message(
-                title: "Type a word to look it up",
-                caption: "Click a translation to copy it."
-            )
+            // Bare bar — the idle state shows nothing below the search row.
+            EmptyView()
         case .noMatch:
-            message(
-                title: "No matches",
-                caption: "Nothing found for “\(viewModel.trimmedQuery)”."
-            )
+            // Compact launcher-style row (LaunchAway "No results" pattern):
+            // fixed 40pt height, quiet placeholder color.
+            HStack(spacing: 10) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 15, weight: .light))
+                    .foregroundStyle(.tertiary)
+                Text("No matches for “\(viewModel.trimmedQuery)”")
+                    .font(.system(size: 14))
+                    .foregroundStyle(.tertiary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 18)
+            .frame(height: PanelPresentation.noMatchRowHeight, alignment: .center)
         case .databaseUnavailable(let reason):
             VStack(spacing: 6) {
                 Text("Dictionary unavailable")
@@ -43,21 +52,11 @@ struct EmptyStateView: View {
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 12)
             }
+            // Fixed height so the panel's height math stays exact.
+            .frame(height: PanelPresentation.unavailableHeight, alignment: .center)
+            .padding(.horizontal, 12)
         case .results:
             EmptyView()
-        }
-    }
-
-    private func message(title: String, caption: String) -> some View {
-        VStack(spacing: 6) {
-            Text(title)
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(.secondary)
-            Text(caption)
-                .font(.caption)
-                .foregroundStyle(.tertiary)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 12)
         }
     }
 }

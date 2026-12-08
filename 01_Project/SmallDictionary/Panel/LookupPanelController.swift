@@ -18,6 +18,34 @@ private struct MonitorToken: @unchecked Sendable {
     let raw: Any
 }
 
+// MARK: - PanelHeightRelay
+
+/// Buffers content-height reports until the controller exists to consume
+/// them: `PanelRootView` is constructed before the controller that resizes
+/// the panel, so the first `onHeightChange` can arrive early. Once attached,
+/// the relay forwards directly.
+@MainActor
+final class PanelHeightRelay {
+    private var sink: ((CGFloat) -> Void)?
+    private var latest: CGFloat?
+
+    func send(_ height: CGFloat) {
+        if let sink {
+            sink(height)
+        } else {
+            latest = height
+        }
+    }
+
+    func attach(_ sink: @escaping (CGFloat) -> Void) {
+        self.sink = sink
+        if let latest {
+            sink(latest)
+            self.latest = nil
+        }
+    }
+}
+
 // MARK: - LookupPanelController
 
 /// Manages the lookup panel lifecycle: summon, dismiss, toggle, positioning.
@@ -29,16 +57,20 @@ private struct MonitorToken: @unchecked Sendable {
 /// content (tests, previews); the app graph constructs the controller with
 /// the wired-up lookup view via `init(content:)`.
 ///
-/// **Panel size:** fixed at 480 × 320 pt. The controller is the sole authority
-/// on the panel's size (see the `sizingOptions = []` note in `init`), so a
-/// future wave can grow it dynamically by adding a resize entry point.
+/// **Panel size:** width fixed, height content-driven (Spotlight-style). The
+/// content reports its desired height through `PanelRootView.onHeightChange`
+/// (wired via `PanelHeightRelay` in the app graph, or `setContentHeight`
+/// directly); `setContentHeight` resizes a visible panel in place with its
+/// top edge anchored, so it grows downward and shrinks upward. The controller
+/// remains the sole authority on the panel's frame (see the
+/// `sizingOptions = []` note in `init`).
 @MainActor
 final class LookupPanelController: NSObject {
 
     // MARK: - Constants
 
-    /// Fixed size of the lookup panel.
-    static let panelSize = NSSize(width: 480, height: 320)
+    /// Fixed width of the lookup panel (height is content-driven).
+    static let panelWidth = PanelPresentation.panelWidth
 
     /// Where the panel's TOP edge sits, as a fraction down from the top of the
     /// visible frame — ~0.20 places it in the upper third (Spotlight's spot).
@@ -47,6 +79,9 @@ final class LookupPanelController: NSObject {
     // MARK: - Storage
 
     private let panel: LookupPanel
+
+    /// Current content-driven panel height. Starts at the bare idle bar.
+    private var contentHeight: CGFloat = PanelPresentation.searchBarHeight
 
     /// Token returned by `NSEvent.addGlobalMonitorForEvents`, `nil` while no
     /// click-away monitor is installed. `nonisolated(unsafe)` so the class's
@@ -70,10 +105,11 @@ final class LookupPanelController: NSObject {
     // MARK: - Init
 
     init<Content: View>(content: Content) {
-        panel = LookupPanel(contentRect: NSRect(origin: .zero, size: Self.panelSize))
+        let initialSize = NSSize(width: Self.panelWidth, height: PanelPresentation.searchBarHeight)
+        panel = LookupPanel(contentRect: NSRect(origin: .zero, size: initialSize))
 
         let hostingView = FirstMouseHostingView(rootView: content)
-        hostingView.frame = NSRect(origin: .zero, size: Self.panelSize)
+        hostingView.frame = NSRect(origin: .zero, size: initialSize)
         // Track the panel as it resizes so the SwiftUI content fills each new frame.
         hostingView.autoresizingMask = [.width, .height]
         // The controller is the SOLE authority on the panel's size — it sets frames
@@ -135,6 +171,29 @@ final class LookupPanelController: NSObject {
         onDismiss?()
     }
 
+    /// Consumes a content-height report (from `PanelRootView.onHeightChange`)
+    /// and resizes the panel. While visible the resize keeps the panel's TOP
+    /// edge anchored — the panel grows downward and shrinks upward, clamped to
+    /// the visible frame — so live typing never makes the search bar jump.
+    /// While hidden only the stored height changes; the next `summon()`
+    /// positions the new size normally.
+    func setContentHeight(_ height: CGFloat) {
+        let vf = mouseScreen().visibleFrame
+        // The bare search bar is the floor; the visible frame is the ceiling
+        // (capping here keeps both edge clamps below satisfiable).
+        let newHeight = min(max(height, PanelPresentation.searchBarHeight), vf.height)
+        guard abs(newHeight - contentHeight) > 0.5 else { return }
+        contentHeight = newHeight
+        guard panel.isVisible else { return }
+
+        var newFrame = panel.frame
+        newFrame.size.height = newHeight
+        newFrame.origin.y = panel.frame.maxY - newHeight   // anchor the top edge
+        if newFrame.origin.y < vf.minY { newFrame.origin.y = vf.minY }
+        if newFrame.maxY > vf.maxY { newFrame.origin.y = vf.maxY - newHeight }
+        panel.setFrame(newFrame, display: true)
+    }
+
     // MARK: - Teardown
 
     /// Safety net so a controller deallocated while its panel is out never
@@ -164,12 +223,12 @@ final class LookupPanelController: NSObject {
         panel.setFrame(rect, display: display)
     }
 
-    /// Frame for the fixed panel size, centered horizontally on the mouse's
-    /// screen with the top edge at `topAnchorFraction` of the visible frame,
-    /// clamped so the panel never leaves the visible frame.
+    /// Frame for the current content size, centered horizontally on the
+    /// mouse's screen with the top edge at `topAnchorFraction` of the visible
+    /// frame, clamped so the panel never leaves the visible frame.
     private func panelFrame() -> NSRect {
         let vf = mouseScreen().visibleFrame
-        let size = Self.panelSize
+        let size = NSSize(width: Self.panelWidth, height: contentHeight)
 
         // Top-anchored in the upper third of the visible frame.
         let topEdge = vf.maxY - vf.height * Self.topAnchorFraction

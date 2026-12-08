@@ -40,10 +40,11 @@ final class PanelControllerTests: XCTestCase {
         XCTAssertTrue(panels[0].isVisible, "The owned LookupPanel must be on screen.")
 
         // Positioning contract: inside the visible frame of some screen, upper
-        // region of it, at the fixed 480 × 320 size.
+        // region of it, at the fixed width and the initial bare-bar height
+        // (idle content — the default view model starts with no query).
         let frame = panels[0].frame
-        XCTAssertEqual(frame.width, 480, accuracy: 0.5)
-        XCTAssertEqual(frame.height, 320, accuracy: 0.5)
+        XCTAssertEqual(frame.width, LookupPanelController.panelWidth, accuracy: 0.5)
+        XCTAssertEqual(frame.height, PanelPresentation.searchBarHeight, accuracy: 0.5)
         let screen = NSScreen.screens.first { $0.visibleFrame.intersects(frame) }
         XCTAssertNotNil(screen, "Panel must land on a screen.")
         if let screen {
@@ -134,6 +135,73 @@ final class PanelControllerTests: XCTestCase {
         controller.toggle()
         XCTAssertFalse(controller.isVisible)
         XCTAssertEqual(LookupPanelController.installedClickAwayMonitors, baseline)
+    }
+
+    // MARK: - Content-driven resize
+
+    func testSetContentHeightWhileVisibleAnchorsTopEdge() {
+        let controller = LookupPanelController()
+        defer { controller.dismiss() }
+
+        controller.summon()
+        guard let panel = NSApp.windows.first(where: { $0 is LookupPanel }) else {
+            return XCTFail("The controller's panel must be on screen.")
+        }
+        let topBefore = panel.frame.maxY
+
+        let grownHeight: CGFloat = 200
+        controller.setContentHeight(grownHeight)
+
+        XCTAssertEqual(panel.frame.height, grownHeight, accuracy: 0.5)
+        XCTAssertEqual(panel.frame.maxY, topBefore, accuracy: 0.5,
+                       "Resize must keep the panel's top edge anchored.")
+
+        // Shrinking back must also keep the top edge.
+        controller.setContentHeight(PanelPresentation.searchBarHeight)
+        XCTAssertEqual(panel.frame.height, PanelPresentation.searchBarHeight, accuracy: 0.5)
+        XCTAssertEqual(panel.frame.maxY, topBefore, accuracy: 0.5)
+    }
+
+    func testSetContentHeightWhileHiddenSizesNextSummon() {
+        let controller = LookupPanelController()
+        defer { controller.dismiss() }
+
+        // Hidden: only the stored height changes.
+        let idleHeight: CGFloat = PanelPresentation.searchBarHeight
+        let grownHeight: CGFloat = 260
+        controller.setContentHeight(grownHeight)
+        controller.summon()
+
+        guard let panel = NSApp.windows.first(where: { $0 is LookupPanel }) else {
+            return XCTFail("The controller's panel must be on screen.")
+        }
+        XCTAssertEqual(panel.frame.height, grownHeight, accuracy: 0.5,
+                       "summon() must use the last reported content height.")
+
+        // The floor: content can never be shorter than the bare search bar.
+        controller.setContentHeight(10)
+        controller.dismiss()
+        controller.summon()
+        XCTAssertEqual(panel.frame.height, idleHeight, accuracy: 0.5,
+                       "setContentHeight must clamp to the search-bar floor.")
+    }
+
+    func testSetContentHeightNeverLeavesTheVisibleFrame() {
+        let controller = LookupPanelController()
+        defer { controller.dismiss() }
+
+        controller.summon()
+        guard let panel = NSApp.windows.first(where: { $0 is LookupPanel }),
+              let screen = NSScreen.screens.first(where: { $0.visibleFrame.intersects(panel.frame) })
+        else {
+            return XCTFail("The controller's panel must be on screen.")
+        }
+        let vf = screen.visibleFrame
+
+        // Grow far beyond the screen: the panel must stay fully visible.
+        controller.setContentHeight(vf.height * 3)
+        XCTAssertTrue(vf.contains(NSRect(origin: panel.frame.origin, size: panel.frame.size)),
+                      "An oversized panel must still be clamped into the visible frame.")
     }
 
     // MARK: - Monitor lifetime

@@ -37,6 +37,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// settings window and view model are created lazily and never retain
     /// each other in a cycle.
     private lazy var panelController: LookupPanelController = {
+        // Height relay: the root view reports its desired height at
+        // construction time, before the controller exists. The relay buffers
+        // the first report, then forwards every later one to the controller's
+        // top-anchored resize.
+        let heightRelay = PanelHeightRelay()
         let controller = LookupPanelController(content: PanelRootView(
             viewModel: viewModel,
             onEscape: { [weak self] in self?.panelController.dismiss() },
@@ -45,8 +50,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 // key window), so the lookup panel gets out of the way.
                 self?.settingsWindowController.show()
                 self?.panelController.dismiss()
-            }
+            },
+            onHeightChange: { heightRelay.send($0) }
         ))
+        heightRelay.attach { [weak controller] height in
+            controller?.setContentHeight(height)
+        }
         // Click-away, Escape and toggle-hide all funnel through here — reset
         // content so the next summon starts fresh.
         controller.onDismiss = { [weak viewModel] in viewModel?.reset() }

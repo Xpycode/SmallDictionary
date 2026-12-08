@@ -5,10 +5,25 @@ import SwiftUI
 /// NSViewRepresentable (house rule: interactive text controls are AppKit
 /// views). Typing feeds `viewModel.query` live through the field delegate —
 /// no Return needed. Escape is deliberately NOT intercepted here so the
-/// panel (wave 4) can handle it at the window level.
+/// panel can handle it at the window level.
+///
+/// Launcher styling (wave 6): the field is flat — no bezel, no background, no
+/// focus ring — so it reads as one large query line like LaunchAway/Spotlight,
+/// with the magnifying-glass glyph and gear supplied by `PanelRootView`.
+///
+/// Keyboard navigation: in a single-line field editor the vertical arrows and
+/// Return arrive here as `doCommandBy:` selectors (they do nothing to the
+/// caret), so they are forwarded as `onMoveUp`/`onMoveDown`/`onConfirm`
+/// callbacks for the results-list selection. Handled selectors return true so
+/// the field editor performs no default behavior.
 struct SearchField: NSViewRepresentable {
 
     let viewModel: LookupViewModel
+
+    /// Arrow-key / Return callbacks for results-list navigation.
+    var onMoveUp: () -> Void = {}
+    var onMoveDown: () -> Void = {}
+    var onConfirm: () -> Void = {}
 
     // MARK: - NSViewRepresentable
 
@@ -18,10 +33,14 @@ struct SearchField: NSViewRepresentable {
 
     func makeNSView(context: Context) -> NSTextField {
         let field = NSTextField()
-        field.placeholderString = "Look up a word"
+        field.placeholderString = "Look up a word…"
+        // Flat launcher look: no bezel, no fill, no focus ring — the panel's
+        // own surface is the field's background.
+        field.isBordered = false
+        field.drawsBackground = false
+        field.focusRingType = .none
         field.bezelStyle = .roundedBezel
-        field.focusRingType = .exterior
-        field.font = .systemFont(ofSize: 13)
+        field.font = .systemFont(ofSize: 20, weight: .regular)
         field.usesSingleLineMode = true
         field.lineBreakMode = .byTruncatingTail
         field.delegate = context.coordinator
@@ -31,6 +50,9 @@ struct SearchField: NSViewRepresentable {
 
     func updateNSView(_ field: NSTextField, context: Context) {
         context.coordinator.viewModel = viewModel
+        context.coordinator.onMoveUp = onMoveUp
+        context.coordinator.onMoveDown = onMoveDown
+        context.coordinator.onConfirm = onConfirm
         sync(query: viewModel.query, into: field)
         keepFieldFocused(field)
     }
@@ -65,11 +87,15 @@ struct SearchField: NSViewRepresentable {
 
     // MARK: - Coordinator
 
-    /// Forwards live text changes to the view model. @MainActor per house
-    /// style: AppKit delivers delegate messages on the main thread.
+    /// Forwards live text changes and navigation commands to the view model.
+    /// @MainActor per house style: AppKit delivers delegate messages on the
+    /// main thread.
     @MainActor
     final class Coordinator: NSObject, NSTextFieldDelegate {
         var viewModel: LookupViewModel?
+        var onMoveUp: (() -> Void)?
+        var onMoveDown: (() -> Void)?
+        var onConfirm: (() -> Void)?
 
         init(viewModel: LookupViewModel?) {
             self.viewModel = viewModel
@@ -79,6 +105,30 @@ struct SearchField: NSViewRepresentable {
         func controlTextDidChange(_ notification: Notification) {
             guard let field = notification.object as? NSTextField else { return }
             viewModel?.query = field.stringValue
+        }
+
+        /// Single-line field editors send arrow/Return keys here as no-op
+        /// command selectors. Forwarded to the results navigation; anything
+        /// else returns false so normal editing behavior (caret, Escape via
+        /// cancelOperation → window chain) is untouched.
+        func control(
+            _ control: NSControl,
+            textView: NSTextView,
+            doCommandBy commandSelector: Selector
+        ) -> Bool {
+            switch commandSelector {
+            case #selector(NSResponder.moveDown(_:)):
+                onMoveDown?()
+                return true
+            case #selector(NSResponder.moveUp(_:)):
+                onMoveUp?()
+                return true
+            case #selector(NSResponder.insertNewline(_:)):
+                onConfirm?()
+                return true
+            default:
+                return false
+            }
         }
     }
 }

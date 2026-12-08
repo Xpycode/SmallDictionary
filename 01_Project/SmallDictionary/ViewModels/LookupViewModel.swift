@@ -60,6 +60,10 @@ final class LookupViewModel {
     /// How long the "Copied" confirmation stays visible.
     static let copyConfirmationInterval: Duration = .milliseconds(1500)
 
+    /// Index into `results` of the keyboard-highlighted row. Clamped, never
+    /// wrapping; reset to the top whenever a new page of results lands.
+    private(set) var selectedIndex: Int = 0
+
     private static let logger = Logger(
         subsystem: "com.lucesumbrarum.SmallDictionary",
         category: "LookupViewModel"
@@ -141,6 +145,7 @@ final class LookupViewModel {
 
     private func apply(_ page: LookupPage) {
         results = page.results
+        selectedIndex = 0  // every new page starts with the top row highlighted
         switch page.state {
         case .results:
             phase = .results
@@ -160,6 +165,43 @@ final class LookupViewModel {
             ? result.headword
             : "\(result.headword): \(result.translations.joined(separator: " | "))"
         copy(text: text, target: CopyTarget(resultID: result.id, translationIndex: nil))
+    }
+
+    // MARK: - Keyboard selection
+    //
+    // The panel's arrow keys move a highlight through `results`; Return copies
+    // the highlighted row's first translation. Selection is view-model state
+    // (not @State) so the move/confirm logic is unit-testable headlessly.
+
+    /// Identity of the keyboard-highlighted row, for row highlighting and
+    /// scroll anchoring. Nil while there is nothing to select.
+    var selectedResultID: String? {
+        guard phase == .results, results.indices.contains(selectedIndex) else { return nil }
+        return results[selectedIndex].id
+    }
+
+    /// Moves the highlight one row down (clamped at the last row).
+    func moveSelectionDown() {
+        guard !results.isEmpty else { return }
+        selectedIndex = min(selectedIndex + 1, results.count - 1)
+    }
+
+    /// Moves the highlight one row up (clamped at the first row).
+    func moveSelectionUp() {
+        guard !results.isEmpty else { return }
+        selectedIndex = max(selectedIndex - 1, 0)
+    }
+
+    /// Return key on the highlighted row: copies its first translation, or
+    /// the whole result when the row has no translations.
+    func confirmSelection() {
+        guard phase == .results, results.indices.contains(selectedIndex) else { return }
+        let result = results[selectedIndex]
+        if result.translations.isEmpty {
+            copyResult(result)
+        } else {
+            copyTranslation(0, of: result)
+        }
     }
 
     /// Copies a single translation of a result and shows "Copied" feedback.
@@ -209,6 +251,7 @@ final class LookupViewModel {
         confirmationTask?.cancel()
         confirmationTask = nil
         lastCopied = nil
+        selectedIndex = 0
         results = []
         phase = .idle
         query = ""  // its didSet re-runs the empty-input branch; idempotent

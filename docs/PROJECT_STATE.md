@@ -7,55 +7,46 @@
   WikDict CC-BY-SA SQLite data bundled (~47 MB, both directions).
 
 ## Now
-- **Phase:** build — waves 1–4 complete; wave 5 automated verification done, **awaiting user manual trial (E1)**.
-- **Focus:** User trial of the fresh Wave-5 build (journey with networking off, icon visual check) closes
-  5.1/E1; then one-time notarytool profile setup (E2) unlocks the 5.2 release run.
-- **Execution:** [implementation plan](../IMPLEMENTATION_PLAN.md), 9/12 tasks complete with evidence
-  (1.1, 2.1–2.3, 3.1–3.3, 4.1–4.2); 5.1 automated pass green (clean Debug+Release builds, 106/106
-  tests, zero network APIs in source + binary, 20-query latency ≤ 0.4 ms exact/prefix), manual trial
-  handed to user; 5.2 `scripts/release.sh` written and syntax-checked, run blocked on E2 (Developer ID
-  cert present, notarytool keychain profile missing on this Mac) + 5.1 trial. External gates E1, E2, E3 open.
-- **Next:** user runs the trial checklist (below / session log); then `xcrun notarytool store-credentials
-  SmallDictionary …` and `BUILD_NUMBER=1 scripts/release.sh 1.0.0`.
-- **Blockers:** E2 — no notarytool keychain profile on this Mac (one-time per-Mac setup, App Store
-  Connect API key from 99-AUTH).
-- **Current handoff:** [2026-12-08 Wave 5 resume](sessions/2026-12-08.md#resume-pre-clear-wave-5).
+- **Phase:** build — waves 1–4 and the wave-6 launcher restyle complete; the panel now looks
+  and behaves like a launcher (flat search bar, growing Spotlight-style panel, keyboard
+  selection). Remaining: user visual acceptance of the restyle, then the release run.
+- **Focus:** User trial of the restyled Wave-6 build closes the visual portion of the
+  acceptance trial; then one-time notarytool profile setup (E2) unlocks the 5.2 release run.
+- **Execution:** [implementation plan](../IMPLEMENTATION_PLAN.md), 10/13 tasks complete with
+  evidence (1.1, 2.1–2.3, 3.1–3.3, 4.1–4.2, 6.1); full suite 121/121, clean Debug + Release
+  builds; 5.1 automated pass green and the user confirmed the lookup journey works
+  (2026-12-08), icon/visual portion still pending; 5.2 `scripts/release.sh` written and
+  syntax-checked, run blocked on E2 (Developer ID cert present, notarytool keychain profile
+  missing on this Mac). External gates E1 (visual remainder), E2, E3 open.
+- **Next:** user trials the restyled panel (flat bar, arrow-key selection, Return copies,
+  growing panel); then `xcrun notarytool store-credentials SmallDictionary …` and
+  `BUILD_NUMBER=1 scripts/release.sh 1.0.0`.
+- **Blockers:** E2 — no notarytool keychain profile on this Mac (one-time per-Mac setup,
+  App Store Connect API key from 99-AUTH).
+- **Current handoff:** [2026-12-08 Wave 6 resume](sessions/2026-12-08.md#resume-pre-clear-wave-6).
 
 ## Recent
+- **2026-12-08 (wave 6):** Launcher-style restyle per user feedback ("works, but design is
+  lame vs LaunchAway"): flat search bar with glyph + quiet gear, Spotlight-style panel that
+  grows with results, rounded selection/hover fills, hidden scrollbars, arrow-key
+  selection with Return copying the highlighted row's translation. 121/121 tests (15 new,
+  one caught a real resize defect), clean Debug + Release builds; fresh build handed off
+  (old instance quit gracefully, new verified running).
 - **2026-12-08 (wave 5):** Automated verification green: clean Debug + Release builds, 106/106
   tests, network-API grep 0 matches, binary links no network framework, 20-query latency spot
-  check (exact/prefix ≤ 0.36 ms, substring worst 72 ms). Fresh Debug artifact preserved at
-  `04_Exports/Wave5-DD/SmallDictionary.app`, launched and left running for the user trial (manual
-  journey + offline + icon check pending = E1). `scripts/release.sh` written (LaunchAway port,
-  no Sparkle); unsigned spctl rejection captured; E2 open — notarytool profile missing on this Mac.
+  check (exact/prefix ≤ 0.36 ms, substring worst 72 ms). `scripts/release.sh` written
+  (LaunchAway port, no Sparkle); unsigned spctl rejection captured; E2 open — notarytool
+  profile missing on this Mac.
+- **2026-12-08 (user trial):** E1 journey on the Wave-5 build confirmed functional by the
+  user; design feedback spawned wave 6.
 - **2026-12-08 (wave 4):** App graph wired (hotkey → panel → lookup → settings, reset on
-  dismiss, Escape, graceful teardown) and placeholder icon (gradient squircle, "a" with umlaut
-  dots) — coordinator-owned serial wave; 106/106 tests, AppIcon warning gone.
-- **2026-12-08 (wave 3):** Lookup engine (Fold ≡ SQL fold, tiered DictionaryStore actor,
-  29 tests), search UI + view model (injectable debounce, stale-query cancellation proof,
-  private-pasteboard copy tests, 13 tests), Settings/About window (recorder + CC-BY-SA
-  attribution) — 3.1 + 3.3 parallel agents, then 3.2; integrated 106/106 tests green.
-- **2026-12-08 (wave 2):** Data pipeline (275,549-row merged 23.3 MB DB + committed
-  fixture, verified timings), hotkey service (Option-Space default, assignable, 57
-  tests), panel shell (summon/dismiss/click-away, 6 tests) — all via parallel agents;
-  integrated build 64/64 tests green.
-- **2026-12-08 (wave 1):** XcodeGen scaffold complete: project.yml (macOS 15.0, Swift 6,
-  com.lucesumbrarum.SmallDictionary, manual Developer ID for Release, no sandbox),
-  agent-app shell (LSUIElement + .accessory), test-support framework pattern, app icon
-  asset stub. Debug + Release builds and scaffold smoke test green; agent launch verified.
-  Note: LaunchAway uses com.xpycode.* but identity doc + Conjoyn/Magpie confirm
-  com.lucesumbrarum.* as canonical for new apps.
-- **2026-12-08 (planning):** Researched via three parallel agents (LaunchAway patterns,
-  WikDict DB design, hotkey APIs). Decisions D-0005/D-0006: default hotkey Option-Space
-  (assignable, relaxed validation, non-sandboxed), macOS 15.0, one merged 24.5 MB folded
-  lookup DB. 12-task plan written.
-- **2026-12-08 (setup):** Project scaffolded (structure, Directions docs, entry points, git).
-  Feasibility verified live: WikDict `de-en.sqlite3` (26 MB, 170,906 rows) and
-  `en-de.sqlite3` (21 MB, 166,139 rows) download fine and answer both directions.
-  Spec `specs/offline-word-lookup.md` written with acceptance criteria.
+  dismiss, Escape, graceful teardown) and placeholder icon — 106/106 tests, AppIcon warning gone.
+- **2026-12-08 (waves 1–3, planning, setup):** XcodeGen scaffold, data pipeline (275,549-row
+  merged DB), hotkey service, lookup engine (Fold ≡ SQL fold), search UI, settings/about —
+  researched via parallel agents, 12-task plan written, spec with acceptance criteria.
 
 ## Detail
 - [Tasks / Backlog](TASKS.md) · [Decisions](decisions.md) · [Session index](sessions/_index.md)
 - [Implementation plan](../IMPLEMENTATION_PLAN.md) · [Spec: Offline word lookup](specs/offline-word-lookup.md)
 
-*Last updated: 2026-12-08 (wave 5).*
+*Last updated: 2026-12-08 (wave 6).*
