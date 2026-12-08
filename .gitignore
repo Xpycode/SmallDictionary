@@ -1,0 +1,17 @@
+# macOS
+.DS_Store
+default.profraw
+
+# Xcode
+build/
+DerivedData/
+*.xcodeproj/project.xcworkspace/xcuserdata/
+*.xcodeproj/xcuserdata/
+*.xcuserstate
+*.moved-aside
+
+# Project
+04_Exports/
+# WikDict databases are build-time downloads (scripts/fetch), never committed
+*.sqlite3
+*.sqlite
