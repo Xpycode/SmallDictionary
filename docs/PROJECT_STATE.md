@@ -13,7 +13,7 @@
   with evidence (builds + tests green, agent behavior verified); external gates E1, E2, E3 open.
 - **Next:** say "execute wave 2" (or "continue") to dispatch the three parallel tasks.
 - **Blockers:** none.
-- **Current handoff:** [2026-12-08 Setup + wave 1](sessions/2026-12-08.md#wave-1).
+- **Current handoff:** [2026-12-08 Setup + wave 1](sessions/2026-12-08.md#resume-pre-clear-2026-12-08).
 
 ## Recent
 - **2026-12-08 (wave 1):** XcodeGen scaffold complete: project.yml (macOS 15.0, Swift 6,
