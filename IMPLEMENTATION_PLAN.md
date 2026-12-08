@@ -4,7 +4,7 @@
 > Repair scheduling errors while preserving task IDs, completed evidence and approved scope.
 > Task state/evidence is authoritative here; TASKS links here and holds backlog/inbox.
 
-**Progress:** 7/12; external acceptance: E1, E2, E3 open.
+**Progress:** 9/12; external acceptance: E1, E2, E3 open.
 **Task states:** unchecked = pending / implemented-unverified / blocked (name gate);
 checked = complete with required evidence.
 
@@ -166,6 +166,7 @@ LaunchAway `Model/AppSettings.swift`, `onHotKeyChange` callback → rebind.
   - Interface: hotkey → summon → LookupViewModel reset; Escape/hotkey toggle; click-away dismiss; settings window from panel; missing-DB banner path; teardown in `applicationWillTerminate` (nonisolated deinit rule from LaunchAway)
   - Success: full journey works: hotkey → type → results → copy → Escape → hotkey again; app keeps running, no Dock icon
   - Backpressure: `xcodebuild build` + full test suite + manual journey in 5.1
+  - **Complete 2026-12-08 (coordinator, per plan):** `AppDelegate` owns the lazy runtime graph: `LookupViewModel(store: DictionaryStore())` → `PanelRootView(viewModel:onEscape:onOpenSettings:)` → `LookupPanelController(content:)`; `onDismiss = viewModel.reset()` (fresh state per summon); hotkey registered from `AppSettings.shared.hotKeyBinding` with logged fallback to Option-Space on failure, `onHotKeyChange` re-registers; panel gear button → `SettingsWindowController.show()` + panel dismiss; Escape via `.onKeyPress(.escape)` at panel-root level; `applicationWillTerminate` unregisters the Carbon hotkey + dismisses panel. `PanelRootView` keeps parameterless construction (default args) so `LookupPanelController()` and the panel tests are unchanged. Full suite 106/106 green; Debug + Release builds clean. **Manual journey verification deferred to 5.1 per plan (backpressure); real Carbon registration and focus behavior unverified by tests by design.**
 
 - [ ] **4.2**: Placeholder app icon → `Resources/Assets.xcassets/AppIcon.appiconset`
   - Depends on: 1.1 (asset catalog) only
@@ -173,6 +174,7 @@ LaunchAway `Model/AppSettings.swift`, `onHotKeyChange` callback → rebind.
   - Owns: `Resources/Assets.xcassets/AppIcon.appiconset`
   - Success: app shows a distinctive placeholder icon (not blank/generic); DMG looks intentional
   - Backpressure: `xcodebuild build` + visual check in 5.1
+  - **Complete 2026-12-08 (coordinator, per plan):** Generated headlessly (CoreGraphics script): indigo→teal gradient squircle with white "a" + teal umlaut dots (nod to the diacritic-fold feature). Full legacy 10-size set (16→512 @1x/@2x, LaunchAway-style Contents.json — this toolchain rejects the single-size `universal`/`macos` format with "unassigned child" warnings). AppIcon warning gone from Debug + Release builds; compiled `AppIcon.icns` verified in the bundle (full iconset via `iconutil`). Visual check in 5.1. E3 still gates the final branding.
 
 ### Wave 5 (verification + release)
 
@@ -227,6 +229,7 @@ LaunchAway `Model/AppSettings.swift`, `onHotKeyChange` callback → rebind.
 | 1 / 1.1 | Coordinator (shared build resource; single task wave per plan) | `xcodegen generate` OK; Debug build SUCCEEDED; test suite passed (ScaffoldSmokeTests 1/1); Release build SUCCEEDED (signing deferred to 5.2); built plist LSUIElement=true, bundle id + 15.0 min verified; launched fresh artifact, ran as agent, quit cleanly (SIGTERM, PID 44239) | `abe7d0e` | Wave 2 ready (2.1, 2.2, 2.3 parallel); execution paused at user wave boundary |
 | 2 / 2.1, 2.2, 2.3 | Three parallel fresh-context agents, disjoint ownership (data-pipeline, hotkey, panel); coordinator owned .gitignore fixture exception + integration build | 2.1: scripts green, 275,549 rows, 23.3 MB, integrity ok, timings ≤ 8.6 ms; fixture 46 rows verified. 2.2: 57 tests pass. 2.3: 6 tests pass. Integrated: `xcodegen generate` + Debug build SUCCEEDED, full suite 64/64 in 1.17 s, Release build SUCCEEDED (CODE_SIGNING_ALLOWED=NO); coordinator re-verified DB row count/sanity/integrity independently. Only expected warning: AppIcon unassigned (fixed by 4.2) | `a92c8f5` | Wave 3 ready (3.1 needs 2.1 fixture ✓; 3.2 needs 3.1+2.3; 3.3 needs 2.2 ✓ — 3.1 and 3.3 parallel, then 3.2); execution paused at user wave boundary |
 | 3 / 3.1, 3.3, then 3.2 | Parallel fresh-context agents (lookup-engine, settings-about), then search-ui after 3.1's frozen interface; coordinator owned generation/build/git | 3.1: 29 tests (Fold 8 + DictionaryStore 21) pass; fold ≡ SQL over all fixture rows; variants keep `queue` and `ueber`→`über` both working. 3.3: app target BUILD SUCCEEDED, zero warnings in new code; Checks scheme is build-for-testing only (used `build-for-testing`, green). 3.2: 13 tests pass, stale-cancellation proof + private pasteboards. Integrated (coordinator): `xcodegen generate` + full suite **106/106** in 1.45 s, Debug + Release builds SUCCEEDED (CODE_SIGNING_ALLOWED=NO); only expected AppIcon warning (4.2). Coordinator re-read all diffs vs task criteria | `bd244c9` | Wave 4 ready (4.1 needs 2.2 ✓ 2.3 ✓ 3.1 ✓ 3.2 ✓ 3.3 ✓; 4.2 needs only 1.1 ✓ but gated by E3 branding — placeholder icon still due in 4.2); execution paused at user wave boundary |
+| 4 / 4.1, 4.2 | Coordinator-owned serial wave per plan (coupled integration wiring); no delegation | 4.1: full graph wired (hotkey→panel→VM→settings, reset-on-dismiss, Escape, teardown); full suite **106/106** green; Debug + Release builds clean, AppIcon warning GONE. 4.2: legacy 10-size icon set; `AppIcon.icns` verified in bundle via `iconutil`. Artifact preserved at `04_Exports/Wave4-DD/…/SmallDictionary.app` (bundled DB 23 MB + icon; debug-dylib SHA `15b456da…`); no SmallDictionary process running (ps comm check + negative check). Manual journey + visual icon check deferred to 5.1 per plan; real hotkey registration unverified by tests by design | `b7d114a` | Wave 5 ready (5.1 full verification pass — incl. manual journey, offline check, icon visual check; 5.2 release pipeline needs E2 notarization credentials); execution paused at user wave boundary |
 <!-- Updated by /execute as waves complete; do not prefill completions. |
 
 ---

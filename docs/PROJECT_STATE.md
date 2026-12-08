@@ -7,17 +7,20 @@
   WikDict CC-BY-SA SQLite data bundled (~47 MB, both directions).
 
 ## Now
-- **Phase:** build — waves 1–3 complete (7/12); wave 4 ready, execution paused at the user wave boundary.
-- **Focus:** Wave 4 next — coordinator-owned integration: 4.1 app graph (all deps ✓) and 4.2
-  placeholder icon (E3 only gates the final branding, not the placeholder).
-- **Execution:** [implementation plan](../IMPLEMENTATION_PLAN.md), 7/12 tasks (1.1, 2.1–2.3,
-  3.1–3.3 complete with evidence; integrated build 106/106 tests green, Debug+Release build);
-  external gates E1, E2, E3 open.
-- **Next:** say "execute wave 4" for 4.1 app graph integration + 4.2 placeholder icon.
+- **Phase:** build — waves 1–4 complete (9/12); wave 5 ready, execution paused at the user wave boundary.
+- **Focus:** Wave 5 next — 5.1 full verification pass (manual journey, offline check, icon visual
+  check) needs a fresh build handed to the user; 5.2 release pipeline after E2 credentials.
+- **Execution:** [implementation plan](../IMPLEMENTATION_PLAN.md), 9/12 tasks (1.1, 2.1–2.3,
+  3.1–3.3, 4.1–4.2 complete with evidence; integrated build 106/106 tests green, Debug+Release
+  clean, AppIcon warning gone); external gates E1, E2, E3 open.
+- **Next:** say "execute wave 5" for the verification pass (5.1) and release pipeline (5.2, needs E2).
 - **Blockers:** none.
-- **Current handoff:** [2026-12-08 Wave 3 resume](sessions/2026-12-08.md#resume-pre-clear-wave-3).
+- **Current handoff:** [2026-12-08 Wave 4 resume](sessions/2026-12-08.md#resume-pre-clear-wave-4).
 
 ## Recent
+- **2026-12-08 (wave 4):** App graph wired (hotkey → panel → lookup → settings, reset on
+  dismiss, Escape, graceful teardown) and placeholder icon (gradient squircle, "a" with umlaut
+  dots) — coordinator-owned serial wave; 106/106 tests, AppIcon warning gone.
 - **2026-12-08 (wave 3):** Lookup engine (Fold ≡ SQL fold, tiered DictionaryStore actor,
   29 tests), search UI + view model (injectable debounce, stale-query cancellation proof,
   private-pasteboard copy tests, 13 tests), Settings/About window (recorder + CC-BY-SA
@@ -45,4 +48,4 @@
 - [Tasks / Backlog](TASKS.md) · [Decisions](decisions.md) · [Session index](sessions/_index.md)
 - [Implementation plan](../IMPLEMENTATION_PLAN.md) · [Spec: Offline word lookup](specs/offline-word-lookup.md)
 
-*Last updated: 2026-12-08 (wave 3).*
+*Last updated: 2026-12-08 (wave 4).*
