@@ -25,8 +25,9 @@ private struct MonitorToken: @unchecked Sendable {
 /// **Content injection:** `init<Content: View>(content:)` accepts any SwiftUI
 /// view. The content is installed once into a `FirstMouseHostingView` and reused
 /// across show/hide cycles — `dismiss()` calls `orderOut`, not `close`, so view
-/// state survives to the next summon. The no-argument `init()` installs the
-/// wave-2 placeholder (`PanelRootView`); wave 3+ passes the real lookup view.
+/// state survives to the next summon. The no-argument `init()` builds default
+/// content (tests, previews); the app graph constructs the controller with
+/// the wired-up lookup view via `init(content:)`.
 ///
 /// **Panel size:** fixed at 480 × 320 pt. The controller is the sole authority
 /// on the panel's size (see the `sizingOptions = []` note in `init`), so a
@@ -89,8 +90,7 @@ final class LookupPanelController: NSObject {
         super.init()
     }
 
-    /// Installs the wave-2 placeholder content. Wave 3+ constructs the
-    /// controller with the real lookup view via `init(content:)`.
+    /// Builds default content (`PanelRootView()` with an isolated view model).
     /// (Overrides NSObject's designated `init()`.)
     override convenience init() {
         self.init(content: PanelRootView())

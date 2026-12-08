@@ -1,13 +1,59 @@
 import AppKit
+import os
 
 // MARK: - AppDelegate
 //
-// Wave 4 owns the full runtime graph (hotkey -> panel -> lookup). At scaffold stage
-// this only establishes the agent-app policy; every leaf added by waves 2-4 wires
-// back into this graph via [weak self] closures.
+// Owns the full runtime graph (hotkey -> panel -> lookup -> settings):
+//
+//   HotKeyService ──toggle──▶ LookupPanelController ──hosts──▶ PanelRootView
+//        ▲                          │ onDismiss                 (SearchField /
+//        │ rebind                    ▼                          ResultsList /
+//   AppSettings.onHotKeyChange   viewModel.reset()             EmptyStateView)
+//        ▲
+//   SettingsWindowController (recorder writes AppSettings.shared directly)
+//
+// Every leaf added by waves 2-3 wires back into this graph via [weak self]
+// closures; the graph objects themselves are lazy so application launch stays
+// cheap and the closures can reference the not-yet-created siblings through
+// self.
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
+
+    private static let logger = Logger(
+        subsystem: "com.lucesumbrarum.SmallDictionary",
+        category: "AppDelegate"
+    )
+
+    // MARK: - Runtime graph
+
+    /// Search state shared by the panel views; reset on every panel dismiss.
+    private lazy var viewModel = LookupViewModel(store: DictionaryStore())
+
+    /// The single settings window (created on first show()).
+    private lazy var settingsWindowController = SettingsWindowController()
+
+    /// The lookup panel. Closures route through self (weakly) so the panel,
+    /// settings window and view model are created lazily and never retain
+    /// each other in a cycle.
+    private lazy var panelController: LookupPanelController = {
+        let controller = LookupPanelController(content: PanelRootView(
+            viewModel: viewModel,
+            onEscape: { [weak self] in self?.panelController.dismiss() },
+            onOpenSettings: { [weak self] in
+                // The settings window takes key focus (its recorder needs a
+                // key window), so the lookup panel gets out of the way.
+                self?.settingsWindowController.show()
+                self?.panelController.dismiss()
+            }
+        ))
+        // Click-away, Escape and toggle-hide all funnel through here — reset
+        // content so the next summon starts fresh.
+        controller.onDismiss = { [weak viewModel] in viewModel?.reset() }
+        return controller
+    }()
+
+    private let hotKeyService = HotKeyService()
 
     // MARK: - Lifecycle
 
@@ -15,6 +61,55 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Agent app: no Dock icon, no menu bar icon. .accessory is the correct
         // policy for LSUIElement apps.
         NSApp.setActivationPolicy(.accessory)
-        NSLog("SmallDictionary: launched")
+
+        // Materialize the panel graph before the first hotkey can fire.
+        _ = panelController
+
+        // Register the saved hotkey (fallback to default on failure), then
+        // keep the registration in sync with Settings changes. RegisterEventHotKey
+        // returns noErr even on silent conflicts, so failures here are rare —
+        // but a binding that cannot register at all must not leave the app
+        // without a summon hotkey.
+        registerHotKey(AppSettings.shared.hotKeyBinding)
+        AppSettings.shared.onHotKeyChange = { [weak self] binding in
+            self?.registerHotKey(binding)
+        }
+
+        Self.logger.info("SmallDictionary launched.")
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        // Carbon hotkeys must be unregistered explicitly — a @MainActor
+        // class's nonisolated deinit cannot touch the non-Sendable Carbon
+        // refs (see HotKeyService).
+        hotKeyService.unregister()
+        panelController.dismiss()
+    }
+
+    // MARK: - Hotkey wiring
+
+    /// (Re)binds the global hotkey. On failure — structurally invalid saved
+    /// binding or a Carbon registration error — falls back to the default
+    /// Option-Space so the panel always stays summonable; errors are logged
+    /// with context, never swallowed.
+    private func registerHotKey(_ binding: HotKeyBinding) {
+        do {
+            try hotKeyService.register(binding) { [weak self] in
+                self?.panelController.toggle()
+            }
+        } catch {
+            Self.logger.error(
+                "Hotkey (keyCode \(binding.keyCode), modifiers \(binding.modifiers)) failed to register: \(String(describing: error)). Falling back to the default (Option-Space)."
+            )
+            do {
+                try hotKeyService.register(.defaultBinding) { [weak self] in
+                    self?.panelController.toggle()
+                }
+            } catch {
+                Self.logger.error(
+                    "The default hotkey also failed to register: \(String(describing: error)). The panel can no longer be summoned by keyboard."
+                )
+            }
+        }
     }
 }
