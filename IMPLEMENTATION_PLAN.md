@@ -4,8 +4,7 @@
 > Repair scheduling errors while preserving task IDs, completed evidence and approved scope.
 > Task state/evidence is authoritative here; TASKS links here and holds backlog/inbox.
 
-**Progress:** 10/13 (5.1 automated + user journey confirmed; 5.2 script done, run blocked on E2; 6.1 launcher restyle complete, awaiting user visual check);
-external acceptance: E1, E2, E3 open.
+**Progress:** 13/13 — v1.0.0 released 2026-12-10 (notarized DMG); external acceptance: E1, E2 met; E3 open (final icon; reworked placeholder shipped).
 **Task states:** unchecked = pending / implemented-unverified / blocked (name gate);
 checked = complete with required evidence.
 
@@ -176,10 +175,11 @@ LaunchAway `Model/AppSettings.swift`, `onHotKeyChange` callback → rebind.
   - Success: app shows a distinctive placeholder icon (not blank/generic); DMG looks intentional
   - Backpressure: `xcodebuild build` + visual check in 5.1
   - **Complete 2026-12-08 (coordinator, per plan):** Generated headlessly (CoreGraphics script): indigo→teal gradient squircle with white "a" + teal umlaut dots (nod to the diacritic-fold feature). Full legacy 10-size set (16→512 @1x/@2x, LaunchAway-style Contents.json — this toolchain rejects the single-size `universal`/`macos` format with "unassigned child" warnings). AppIcon warning gone from Debug + Release builds; compiled `AppIcon.icns` verified in the bundle (full iconset via `iconutil`). Visual check in 5.1. E3 still gates the final branding.
+  - **Reworked 2026-12-10:** the wave-4 icon rendered its glyph upside down and clipped (never visually checked). Replaced by `scripts/make-icon.swift` (committed, reproducible): macOS-grid 824 pt rounded tile with shadow, indigo→teal gradient, white SF Pro Rounded "ä" centered on ink bounds; all 10 sizes regenerated and checked by eye (256 and 32 px).
 
 ### Wave 5 (verification + release)
 
-- [ ] **5.1**: Full verification pass
+- [x] **5.1**: Full verification pass
   - Depends on: 4.1, 4.2
   - External gates: none
   - Owns: verification evidence in `docs/sessions/`
@@ -191,8 +191,9 @@ LaunchAway `Model/AppSettings.swift`, `onHotKeyChange` callback → rebind.
     - Latency spot check, 20 everyday queries against the bundled 24.5 MB DB with the app's tier SQL: exact+prefix all ≤ 0.36 ms (most < 0.1 ms); substring tier (only reached when tiers 1–2 return < 10 hits) worst case 72 ms (`uber`), 62 ms (`strassenbahn`) — consistent with the plan's documented 3–85 ms substring profile.
     - Fresh Debug artifact preserved at `04_Exports/Wave5-DD/SmallDictionary.app` (25 MB; DB 24.5 MB + AppIcon.icns + Assets.car; version 1.0 build 1; debug-dylib SHA-256 `f2f68cf4…80805`); launched per standing handoff authorization, running executable verified (PID 12444, path = preserved artifact), left running for the user trial.
     - **Pending (user manual, no desktop control in this session):** journey with networking off (hotkey, both directions, strasse→Straße, copy, settings persistence across relaunch), icon visual check. Checklist in the wave-5 session log; these merge into the E1 trial. Task stays unchecked until the user confirms.
+    - **User trial confirmed 2026-12-10 (Wave6d build):** journey functional (2026-12-08), restyle look, arrow-key selection, Command-A, Command-Comma (settings) and Command-W (close settings) all confirmed working. Offline guarantee rests on the static evidence above (no network API or framework); the placeholder-icon visual check moves to E3.
 
-- [ ] **5.2**: Release pipeline → `scripts/release.sh`
+- [x] **5.2**: Release pipeline → `scripts/release.sh`
   - Depends on: 5.1
   - External gates: E2 (notarytool keychain profile + Developer ID cert available)
   - Owns: `scripts/release.sh` (adapted from LaunchAway: xcodegen → archive → export Developer ID → codesign verify → DMG → notarytool submit → stapler), no Sparkle
@@ -206,6 +207,7 @@ LaunchAway `Model/AppSettings.swift`, `onHotKeyChange` callback → rebind.
 
 ### Wave 6 (launcher-style panel restyle — user-approved scope, 2026-12-08)
 
+  - **Complete 2026-12-10 (coordinator):** `NOTARY_PROFILE=Manifest BUILD_NUMBER=1 scripts/release.sh 1.0.0` → `04_Exports/SmallDictionary-1.0.0.dmg` (12.8 MB, SHA-256 `dad54f86…88a454`). Notary submission `54fbb10e-211b-4d58-8bb3-65063faf5df2` Accepted, stapled (`stapler validate` OK); `spctl` on DMG and on the mounted app: accepted, Notarized Developer ID; app Hardened Runtime flag set, version 1.0.0 build 1; shipped AppIcon.icns visually checked. First attempt stopped mid-archive (nothing submitted) to fix the placeholder icon (see 4.2).
 - [x] **6.1**: LaunchAway-style panel restyle + keyboard navigation
   - Depends on: 4.1 (panel graph)
   - External gates: none (E3 icon/branding unaffected; panel chrome only)
@@ -220,18 +222,20 @@ LaunchAway `Model/AppSettings.swift`, `onHotKeyChange` callback → rebind.
     - View model: `selectedIndex` with clamped moves, reset on every new page and on `reset()`; `confirmSelection()` copies the highlighted row's first translation (whole result when it has none).
     - Full suite **121/121** green in 2.13 s (was 106; +15: PanelPresentation 7, controller resize 3, view-model selection 5); clean Debug build, zero warnings; Release build (`CODE_SIGNING_ALLOWED=NO`) green. One test-run bug fixed (selector scope) and one real defect caught by the new tests (oversized-panel clamp).
     - Fresh Debug artifact preserved at `04_Exports/Wave6-DD/SmallDictionary.app` (26 MB; version 1.0 build 1; debug-dylib SHA-256 `abe18c9a…72fb9ac`); per standing handoff authorization the identified Wave-5 instance (PID 12444) was quit gracefully (SIGTERM, confirmed exited), the fresh artifact launched and verified running (PID 27895, path = preserved artifact).
-    - **Pending user visual acceptance of the restyle** (merges into the E1 trial's visual portion; not a task gate).
+    - **User visual acceptance of the restyle confirmed 2026-12-10** (with the Command-A/Comma/W follow-ups, Wave6d build).
 
 ## External checks
 
-- [ ] **E1**: User acceptance of the full journey on the user's Mac
+- [x] **E1**: User acceptance of the full journey on the user's Mac
   - Depends on: 5.1
   - Requires: fresh build handed off per app-handoff procedure; user trial with networking off
   - Gates: spec acceptance criteria; overall v1 completion
   - Success / verification: user confirms hotkey default comfort, result quality (everyday words), copy behavior
   - While unavailable: plan complete at "implemented, validated"; completion claim withheld
-- [ ] **E2**: Notarization credentials/profile available (reuse LaunchAway keychain profile)
+  - **Met 2026-12-10:** user confirmed the restyled Wave6d build end to end (see 5.1).
+- [x] **E2**: Notarization credentials/profile available (reuse LaunchAway keychain profile)
   - Depends: 5.2 attempt; gates its completion
+  - **Met 2026-12-10 (M1 Max):** account-wide `Manifest` keychain profile verified (`notarytool history` OK); run with `NOTARY_PROFILE=Manifest`.
 - [ ] **E3**: Final icon/branding decision (user supplies or approves design; placeholder until then)
   - Gates: Gumroad-quality release; not internal verification tasks
 

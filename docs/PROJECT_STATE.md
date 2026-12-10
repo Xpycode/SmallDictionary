@@ -7,27 +7,20 @@
   WikDict CC-BY-SA SQLite data bundled (~47 MB, both directions).
 
 ## Now
-- **Phase:** build — waves 1–4 and the wave-6 launcher restyle complete; the panel now looks
-  and behaves like a launcher (flat search bar, growing Spotlight-style panel, keyboard
-  selection). Remaining: user visual acceptance of the restyle, then the release run.
-- **Focus:** User trial of the restyled Wave-6 build closes the visual portion of the
-  acceptance trial; then one-time notarytool profile setup (E2) unlocks the 5.2 release run.
-- **Execution:** [implementation plan](../IMPLEMENTATION_PLAN.md), 10/13 tasks complete with
-  evidence (1.1, 2.1–2.3, 3.1–3.3, 4.1–4.2, 6.1); full suite 121/121, clean Debug + Release
-  builds; 5.1 automated pass green and the user confirmed the lookup journey works
-  (2026-12-08), icon/visual portion still pending; 5.2 `scripts/release.sh` written and
-  syntax-checked, run blocked on E2 (Developer ID cert present, notarytool keychain profile
-  missing on this Mac). External gates E1 (visual remainder), E2, E3 open.
-- **Next:** user trials the restyled panel (flat bar, arrow-key selection, Return copies,
-  growing panel); then `xcrun notarytool store-credentials SmallDictionary …` and
-  `BUILD_NUMBER=1 scripts/release.sh 1.0.0`.
-- **Blockers:** E2 — no notarytool keychain profile on this Mac (one-time per-Mac setup,
-  App Store Connect API key from 99-AUTH).
-- **Current handoff:** [2026-12-08 Wave 6 resume](sessions/2026-12-08.md#resume-pre-clear-wave-6)
-  (latest artifact: `04_Exports/Wave6d-DD/SmallDictionary.app`, PID 40023 — includes
-  the Command-A select-all, gear-size, Command-Comma Settings and Command-W close fixes).
+- **Phase:** released — v1.0.0 notarized DMG built 2026-12-10; all 13 plan tasks complete.
+- **Focus:** distribution (Gumroad/site upload — user) and v1.1 scoping: more language pairs
+  (user interest; spec lists them as a v1 non-goal — needs a pair picker, bundled pairs,
+  Latin-script first). Feature candidates in [TASKS Inbox](TASKS.md#inbox).
+- **Artifact:** `04_Exports/SmallDictionary-1.0.0.dmg` (12.8 MB, Notarized Developer ID,
+  stapled, Gatekeeper accepted; notary id `54fbb10e…`).
+- **Next:** user picks languages / features for v1.1 → `spec` + `make-plan`.
+- **Blockers:** none. E3 (final icon) open; a clean placeholder ("ä" tile,
+  `scripts/make-icon.swift`) shipped in 1.0.0.
 
 ## Recent
+- **2026-12-10 (release):** trial confirmed; E2 met via the account-wide `Manifest` profile;
+  broken wave-4 icon (upside-down, clipped glyph) caught before notarization and redrawn by a
+  committed script; v1.0.0 built, notarized, stapled, Gatekeeper-verified.
 - **2026-12-08 (wave 6):** Launcher-style restyle per user feedback ("works, but design is
   lame vs LaunchAway"): flat search bar with glyph + quiet gear, Spotlight-style panel that
   grows with results, rounded selection/hover fills, hidden scrollbars, arrow-key
@@ -53,4 +46,4 @@
 - [Tasks / Backlog](TASKS.md) · [Decisions](decisions.md) · [Session index](sessions/_index.md)
 - [Implementation plan](../IMPLEMENTATION_PLAN.md) · [Spec: Offline word lookup](specs/offline-word-lookup.md)
 
-*Last updated: 2026-12-08 (wave 6).*
+*Last updated: 2026-12-10 (v1.0.0 released).*

@@ -21,3 +21,6 @@ DerivedData/
 *.sqlite
 # exception: the tiny committed test fixture
 !01_Project/SmallDictionaryTests/Fixtures/fixture.sqlite3
+
+# Local tool caches
+.fastembed_cache/
