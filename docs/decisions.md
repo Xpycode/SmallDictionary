@@ -75,3 +75,17 @@ WikDict databases are gitignored build-time downloads, so no third-party data is
 paid DMG stays the distribution channel; anyone could build the app from source.
 **Revisit when:** a license is chosen, or paid distribution makes a private repo preferable.
 
+## D-0008 — Two-column result rows: original word quiet, translation prominent (2026-12-11)
+**Context:** Wave-6 rows put the headword big and bold with smaller grey translations stacked
+under it, plus "English to German" and "Copy" on every row. The user pointed out the sizing is
+backwards: you know the word you typed; the translation is what you came for.
+**Decision:** Two columns. Left (~170pt): original word 13pt medium secondary, wrapping to at most
+two lines, with a compact "EN → DE" tag (VoiceOver reads it spelled out). Right: translations
+15pt primary, one per line, each click-to-copy. "Copy" (whole entry) shows only on the selected or
+hovered row. Row height = taller column; `PanelPresentation` measures the headword with the
+rendering font, so the panel's height math stays exact.
+**Alternatives:** inline comma-separated translations (denser, but loses per-translation copy
+targets); keep the tag spelled out (doesn't fit the column).
+**Consequences:** multi-translation rows got shorter, but one-translation rows still take two
+short lines because of the tag. Dropping the tag when every result has the same direction would
+make them one line (offered, not decided).
