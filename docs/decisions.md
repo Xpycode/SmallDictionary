@@ -63,3 +63,15 @@ via Info.plist + `NSApp.setActivationPolicy(.accessory)`, manual Developer ID si
 hardened runtime, no sandbox, release chain from LaunchAway's `release.sh` (no Sparkle in
 v1). Research confirmed LaunchAway's shell code (Carbon hotkey, NSPanel, event monitors)
 compiles for macOS 15 with no availability annotations.
+
+## D-0007 — Public GitHub repository for the app source (2026-12-10)
+**Context:** The 1.0.0 release push revealed the repo had no remote at all; with `.git` excluded
+from Syncthing, all history existed only on the M1 Max. A remote was needed; visibility was the
+user's call.
+**Decision:** Public repo `Xpycode/SmallDictionary` (user: "public remote is okay"). History was
+scanned before publishing: only the GitHub noreply author address, no keys or credentials; the
+WikDict databases are gitignored build-time downloads, so no third-party data is in the repo.
+**Consequences:** Source is visible but unlicensed until a LICENSE is chosen (TASKS Inbox). The
+paid DMG stays the distribution channel; anyone could build the app from source.
+**Revisit when:** a license is chosen, or paid distribution makes a private repo preferable.
+

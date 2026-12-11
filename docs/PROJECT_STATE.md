@@ -8,7 +8,8 @@
 
 ## Now
 - **Phase:** released — v1.0.0 notarized DMG built 2026-12-10; all 13 plan tasks complete.
-- **Focus:** distribution (Gumroad/site upload — user) and v1.1 scoping: more language pairs
+  <!-- Phase changed: 2026-12-10 -->
+- **Focus:** UI redesign (user, in progress) and v1.1 scoping: more language pairs
   (user interest; spec lists them as a v1 non-goal — needs a pair picker, bundled pairs,
   Latin-script first). Feature candidates in [TASKS Inbox](TASKS.md#inbox).
 - **Artifact:** `04_Exports/SmallDictionary-1.0.0.dmg` (12.8 MB, Notarized Developer ID,
@@ -16,11 +17,15 @@
 - **Next:** user picks languages / features for v1.1 → `spec` + `make-plan`.
 - **Blockers:** none. E3 (final icon) open; a clean placeholder ("ä" tile,
   `scripts/make-icon.swift`) shipped in 1.0.0.
+- **Repo:** public at https://github.com/Xpycode/SmallDictionary (created 2026-12-10; before that
+  the history existed only on the M1 Max).
+- **Current handoff:** [2026-12-11 release resume](sessions/2026-12-11.md#resume-pre-clear-release)
 
 ## Recent
-- **2026-12-10 (release):** trial confirmed; E2 met via the account-wide `Manifest` profile;
-  broken wave-4 icon (upside-down, clipped glyph) caught before notarization and redrawn by a
-  committed script; v1.0.0 built, notarized, stapled, Gatekeeper-verified.
+- **2026-12-11 (website):** 1.0.0 live on the apps portal — https://apps.lucesumbrarum.com/apps/smalldictionary.html
+  (LU-023, free, DMG verified). Screenshots + final icon follow after the redesign; README rewritten.
+- **2026-12-10/11 (release):** trial passed; broken placeholder icon caught and redrawn;
+  1.0.0 built, notarized and verified; project put on GitHub (it had never been pushed).
 - **2026-12-08 (wave 6):** Launcher-style restyle per user feedback ("works, but design is
   lame vs LaunchAway"): flat search bar with glyph + quiet gear, Spotlight-style panel that
   grows with results, rounded selection/hover fills, hidden scrollbars, arrow-key
@@ -46,4 +51,4 @@
 - [Tasks / Backlog](TASKS.md) · [Decisions](decisions.md) · [Session index](sessions/_index.md)
 - [Implementation plan](../IMPLEMENTATION_PLAN.md) · [Spec: Offline word lookup](specs/offline-word-lookup.md)
 
-*Last updated: 2026-12-10 (v1.0.0 released).*
+*Last updated: 2026-12-11 (v1.0.0 released, repo public).*

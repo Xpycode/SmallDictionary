@@ -1,10 +1,58 @@
 # SmallDictionary
 
-A minimal macOS agent app for offline German↔English word lookup, in the spirit of
-LaunchAway: no Dock icon, a global hotkey opens a small search panel, translations appear
-as you type. No network needed — the dictionary data ships in the app.
+Offline German↔English word lookup for macOS. Press a hotkey anywhere, type a word in either
+language, and translations appear as you type. The dictionary ships inside the app, so it works
+without a network connection.
 
-- Data: [WikDict](https://wikdict.com/) SQLite snapshots (from Wiktionary), CC-BY-SA 4.0.
-- Spec: `docs/specs/offline-word-lookup.md` · State: `docs/PROJECT_STATE.md`
+<!-- SCREENSHOT PENDING (app redesign in progress). Planned: 03_Screenshots/panel.png
+![SmallDictionary's lookup panel showing translations for a German word](03_Screenshots/panel.png)
+-->
 
-Status: scaffolded; spec complete, implementation not yet started.
+## Features
+
+- **One hotkey.** Option-Space opens a small panel over whatever you're doing; Escape closes it.
+  The app has no Dock or menu-bar icon. Change the shortcut in Settings (Command-Comma while the
+  panel is open).
+- **Both directions, no switch.** Type German or English; the language is detected for you.
+- **Ranked results.** Exact matches first, then words that start with your text, then words that
+  contain it.
+- **Forgiving spelling.** Case and accents are ignored, and `strasse` finds *Straße*.
+- **Copy and go.** Click a translation to copy it, or pick a row with the arrow keys and press
+  Return.
+- **Fully offline.** About 275,000 entries from WikDict are bundled. The app makes no network
+  connections at all.
+
+## Download
+
+**[apps.lucesumbrarum.com/apps/smalldictionary.html](https://apps.lucesumbrarum.com/apps/smalldictionary.html)**:
+free, Developer ID signed and notarized DMG.
+
+Requires macOS 15 or later (Apple silicon and Intel).
+
+## Build from source
+
+Requires Xcode 16+, [XcodeGen](https://github.com/yonaskolb/XcodeGen) and network access to
+`download.wikdict.com` for the one-time data download.
+
+```sh
+./scripts/fetch-dictionary.sh          # downloads WikDict data, builds Resources/Dictionary.sqlite3
+cd 01_Project && xcodegen generate     # project.yml is the source of truth
+xcodebuild -project SmallDictionary.xcodeproj -scheme SmallDictionary -configuration Debug build
+xcodebuild test -project SmallDictionary.xcodeproj -scheme SmallDictionary
+```
+
+The dictionary database is a build-time download and is never committed. See
+[`scripts/README.md`](scripts/README.md) for the data pipeline and the release script.
+
+## Dictionary data
+
+Dictionary data is provided by [WikDict](https://wikdict.com/), derived from
+[Wiktionary](https://www.wiktionary.org/), and licensed under
+[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). The credit also appears in the
+app's About window.
+
+<!-- LICENSE for the app code: not chosen yet (TASKS Inbox). Add a section here once LICENSE exists. -->
+
+---
+
+Made by [Luces Umbrarum](https://apps.lucesumbrarum.com/).
