@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 
 /// Single source of truth for the lookup panel's geometry (wave 6). The view
 /// layer renders to these metrics and the height function is pure, so the
@@ -18,12 +18,56 @@ enum PanelPresentation {
     /// Height cap: beyond this the results area scrolls instead of growing.
     static let maxPanelHeight: CGFloat = 420
 
-    /// Fixed result-row height: 7+7 vertical padding, one 20pt headword line
-    /// and one 17pt line per translation. Rendering MUST mirror this (fixed
-    /// line frames, single-line truncation) or the panel's height math drifts
-    /// from the laid-out content.
-    static func rowHeight(translationCount: Int) -> CGFloat {
-        14 + 20 + 17 * CGFloat(translationCount)
+    // MARK: - Result row (two columns)
+
+    /// Row content width: panel minus the list's 6pt side insets and the
+    /// row's 12pt side padding.
+    static let rowContentWidth: CGFloat = panelWidth - 2 * 6 - 2 * 12
+    /// Left column (original word + direction tag), ~40% of the row.
+    static let headwordColumnWidth: CGFloat = 170
+    static let columnGap: CGFloat = 12
+    static let rowVerticalPadding: CGFloat = 7
+    /// Original word: 13pt medium, secondary, wraps to at most two lines.
+    static let headwordFontSize: CGFloat = 13
+    static let headwordLineHeight: CGFloat = 17
+    static let headwordMaxLines = 2
+    /// "EN → DE" tag under the original word.
+    static let directionTagLineHeight: CGFloat = 13
+    /// Translations: 15pt regular, primary, one per line.
+    static let translationFontSize: CGFloat = 15
+    static let translationLineHeight: CGFloat = 20
+
+    /// Lines the original word needs in the left column (1…2). Measured with
+    /// the same system font the row renders, so wrapping matches the view;
+    /// anything longer than two lines truncates.
+    static func headwordLineCount(_ headword: String) -> Int {
+        let font = NSFont.systemFont(ofSize: headwordFontSize, weight: .medium)
+        func height(_ text: String) -> CGFloat {
+            (text as NSString).boundingRect(
+                with: NSSize(width: headwordColumnWidth, height: .greatestFiniteMagnitude),
+                options: [.usesLineFragmentOrigin, .usesFontLeading],
+                attributes: [.font: font]
+            ).height
+        }
+        let lines = Int((height(headword) / height("A")).rounded())
+        return min(max(lines, 1), headwordMaxLines)
+    }
+
+    /// Fixed result-row height: 7+7 vertical padding around the taller of the
+    /// two columns — left: original word (17pt per line) + 13pt direction tag;
+    /// right: 20pt per translation. Rendering MUST mirror this (fixed line
+    /// frames) or the panel's height math drifts from the laid-out content.
+    static func rowHeight(headwordLines: Int, translationCount: Int) -> CGFloat {
+        let left = headwordLineHeight * CGFloat(headwordLines) + directionTagLineHeight
+        let right = translationLineHeight * CGFloat(max(translationCount, 1))
+        return 2 * rowVerticalPadding + max(left, right)
+    }
+
+    static func rowHeight(for result: LookupResult) -> CGFloat {
+        rowHeight(
+            headwordLines: headwordLineCount(result.headword),
+            translationCount: result.translations.count
+        )
     }
 
     // MARK: - Content height
@@ -45,7 +89,7 @@ enum PanelPresentation {
             // total even if that ever changes.
             guard !results.isEmpty else { return bar }
             let rowsHeight = results
-                .map { rowHeight(translationCount: $0.translations.count) }
+                .map { rowHeight(for: $0) }
                 .reduce(0) { $0 + $1 + rowSpacing } - rowSpacing
             let listHeight = listVerticalPadding + rowsHeight + listVerticalPadding
             return min(bar + dividerHeight + listHeight, maxPanelHeight)

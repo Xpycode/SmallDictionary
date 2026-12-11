@@ -3,14 +3,16 @@ import SwiftUI
 /// File-scope alias: `CopyTarget` nests inside `LookupViewModel`.
 private typealias CopyTarget = LookupViewModel.CopyTarget
 
-/// Results list for the lookup panel (wave 6 restyle): one fixed-height row
-/// per hit with a rounded keyboard-selection fill and a quieter hover fill,
-/// scrollbars hidden (launcher convention). Rows render to
-/// `PanelPresentation` metrics — fixed line frames, single-line truncation —
-/// so the laid-out height always matches the panel's height math.
+/// Results list for the lookup panel: one fixed-height row per hit with a
+/// rounded keyboard-selection fill and a quieter hover fill, scrollbars hidden
+/// (launcher convention). Rows are two columns (2026-12-11): the original word
+/// small and quiet on the left, the translations large on the right — the
+/// translation is what the user came for. Rows render to `PanelPresentation`
+/// metrics — fixed line frames — so the laid-out height always matches the
+/// panel's height math.
 ///
-/// Copy affordances are unchanged from the original design: clicking a
-/// translation copies exactly that translation; the row's "Copy" label copies
+/// Copy affordances: clicking a translation copies exactly that translation;
+/// the row's "Copy" label (shown on the selected or hovered row only) copies
 /// the whole result. Copy labels are plain words ("Copy", "Copied") — no key
 /// or gesture glyphs.
 struct ResultsList: View {
@@ -27,9 +29,7 @@ struct ResultsList: View {
                             result: result,
                             isSelected: viewModel.selectedResultID == result.id
                         )
-                        .frame(height: PanelPresentation.rowHeight(
-                            translationCount: result.translations.count
-                        ))
+                        .frame(height: PanelPresentation.rowHeight(for: result))
                         // Stable identity for ScrollViewReader anchoring.
                         .id(result.id)
                     }
@@ -60,11 +60,12 @@ private struct ResultRow: View {
 
     @State private var isHovered = false
 
-    /// Direction implied by the row's language, spelled out per house rule.
-    private var directionLabel: String {
+    /// Compact direction tag under the original word; VoiceOver reads the
+    /// spelled-out form.
+    private var directionTag: (short: String, spoken: String) {
         switch result.lang {
-        case .german: return "German to English"
-        case .english: return "English to German"
+        case .german: return ("DE → EN", "German to English")
+        case .english: return ("EN → DE", "English to German")
         }
     }
 
@@ -72,38 +73,61 @@ private struct ResultRow: View {
         viewModel.lastCopied == CopyTarget(resultID: result.id, translationIndex: nil)
     }
 
+    /// "Copy" stays out of the way until the row is selected or hovered (or
+    /// is confirming a copy).
+    private var showsCopyLabel: Bool {
+        isSelected || isHovered || wholeResultCopied
+    }
+
     var body: some View {
         // Fixed line frames mirror PanelPresentation.rowHeight: 7pt vertical
-        // padding, a 20pt headword line, a 17pt line per translation.
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
+        // padding; left column 17pt per original-word line + 13pt tag; right
+        // column 20pt per translation.
+        let headwordLines = PanelPresentation.headwordLineCount(result.headword)
+        HStack(alignment: .firstTextBaseline, spacing: PanelPresentation.columnGap) {
+            VStack(alignment: .leading, spacing: 0) {
                 Text(result.headword)
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
+                    .font(.system(size: PanelPresentation.headwordFontSize, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(headwordLines)
                     .truncationMode(.tail)
-                    .frame(height: 20, alignment: .center)
-                Text(directionLabel)
-                    .font(.caption2)
+                    .frame(
+                        height: PanelPresentation.headwordLineHeight * CGFloat(headwordLines),
+                        alignment: .topLeading
+                    )
+                Text(directionTag.short)
+                    .font(.system(size: 10, weight: .medium))
                     .foregroundStyle(.tertiary)
                     .lineLimit(1)
-                Spacer(minLength: 8)
-                Text(wholeResultCopied ? "Copied" : "Copy")
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
-                    .onTapGesture { viewModel.copyResult(result) }
+                    .frame(height: PanelPresentation.directionTagLineHeight, alignment: .leading)
+                    .accessibilityLabel(directionTag.spoken)
             }
-            ForEach(result.translations.indices, id: \.self) { index in
-                TranslationLine(
-                    text: result.translations[index],
-                    showsCopied: viewModel.lastCopied
-                        == CopyTarget(resultID: result.id, translationIndex: index),
-                    onCopy: { viewModel.copyTranslation(index, of: result) }
-                )
-                .frame(height: 17, alignment: .center)
+            .frame(width: PanelPresentation.headwordColumnWidth, alignment: .leading)
+
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(result.translations.indices, id: \.self) { index in
+                        TranslationLine(
+                            text: result.translations[index],
+                            showsCopied: viewModel.lastCopied
+                                == CopyTarget(resultID: result.id, translationIndex: index),
+                            onCopy: { viewModel.copyTranslation(index, of: result) }
+                        )
+                        .frame(height: PanelPresentation.translationLineHeight, alignment: .center)
+                    }
+                }
+                Spacer(minLength: 0)
+                if showsCopyLabel {
+                    Text(wholeResultCopied ? "Copied" : "Copy")
+                        .font(.caption)
+                        .foregroundStyle(.tertiary)
+                        .frame(height: PanelPresentation.translationLineHeight, alignment: .center)
+                        .onTapGesture { viewModel.copyResult(result) }
+                }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.vertical, 7)
+        .padding(.vertical, PanelPresentation.rowVerticalPadding)
         .padding(.horizontal, 12)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(rowBackground)
@@ -141,8 +165,8 @@ private struct TranslationLine: View {
     var body: some View {
         HStack(spacing: 4) {
             Text(text)
-                .font(.system(size: 12.5))
-                .foregroundStyle(.secondary)
+                .font(.system(size: PanelPresentation.translationFontSize))
+                .foregroundStyle(.primary)
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .onTapGesture(perform: onCopy)

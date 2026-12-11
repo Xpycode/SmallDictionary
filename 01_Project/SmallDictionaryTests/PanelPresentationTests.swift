@@ -19,7 +19,7 @@ final class PanelPresentationTests: XCTestCase {
     /// Row height for a synthetic page, used to build expected totals.
     private func rowsHeight(_ results: [LookupResult]) -> CGFloat {
         results
-            .map { PanelPresentation.rowHeight(translationCount: $0.translations.count) }
+            .map { PanelPresentation.rowHeight(for: $0) }
             .reduce(0) { $0 + $1 + PanelPresentation.rowSpacing }
             - PanelPresentation.rowSpacing
     }
@@ -58,8 +58,32 @@ final class PanelPresentationTests: XCTestCase {
             expectedResultsHeight(results),
             accuracy: 0.001
         )
-        // Sanity of the row formula itself: 7+7 padding, 20 headword, 17 per line.
-        XCTAssertEqual(PanelPresentation.rowHeight(translationCount: 1), 51, accuracy: 0.001)
+        // Sanity of the row formula itself: 7+7 padding around the taller
+        // column — left 17 (one word line) + 13 (tag) beats right 20.
+        XCTAssertEqual(PanelPresentation.rowHeight(for: results[0]), 44, accuracy: 0.001)
+    }
+
+    func testTranslationColumnDrivesHeightWhenTaller() {
+        // Three 20pt translation lines (60) beat the 30pt left column.
+        XCTAssertEqual(
+            PanelPresentation.rowHeight(headwordLines: 1, translationCount: 3), 74, accuracy: 0.001
+        )
+    }
+
+    func testShortHeadwordTakesOneLine() {
+        XCTAssertEqual(PanelPresentation.headwordLineCount("maintenance"), 1)
+    }
+
+    func testLongHeadwordWrapsToTwoLinesAndNoMore() {
+        XCTAssertEqual(PanelPresentation.headwordLineCount("health maintenance organization"), 2)
+        let veryLong = String(repeating: "Donaudampfschifffahrt ", count: 8)
+        XCTAssertEqual(PanelPresentation.headwordLineCount(veryLong), 2)
+        // Two word lines (34) + tag (13) beat one translation (20).
+        XCTAssertEqual(
+            PanelPresentation.rowHeight(for: result("health maintenance organization",
+                                                    translations: ["Krankenkasse"])),
+            61, accuracy: 0.001
+        )
     }
 
     func testGrowsWithRowCountAndTranslationCount() {
