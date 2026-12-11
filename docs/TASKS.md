@@ -1,9 +1,10 @@
 # Tasks
 
 ## Active plan
-[IMPLEMENTATION_PLAN.md](../IMPLEMENTATION_PLAN.md) — 13/13 complete; v1.0.0 released 2026-12-10
-(notarized DMG). External gate E3 (final icon) open. The plan owns task status and evidence;
-backlog entries below are pre-plan mappings, kept for discoverability.
+[Answer-first layout](../IMPLEMENTATION_PLAN.md#answer-first-tasks) — AF-1 complete, AF-2 implemented;
+AF-3 native verification awaits helper-only summon permission. Plan owns status/evidence;
+AF-E1 is native-app acceptance. Approved requirements: [layout spec](specs/answer-first-layout.md).
+The v1 plan/evidence remain below the active section; its final-icon gate E3 stays open.
 
 ## Backlog (superseded by plan tasks)
 All v1 backlog items from the spec are now plan tasks (2.1 data pipeline, 2.2 hotkey,
@@ -11,6 +12,8 @@ All v1 backlog items from the spec are now plan tasks (2.1 data pipeline, 2.2 ho
 4.2 placeholder icon, 5.1 verification, 5.2 release pipeline).
 
 ## Inbox
+- Data quality: investigate “health maintenance organization” → “Krankenkassa” (user flagged
+  2026-12-11). Verify source/sense/regional usage before proposing a correction; separate from AF layout tasks.
 - More language pairs for v1.1 (user interest, 2026-12-10; spec lists them as a v1 non-goal):
   WikDict has de/en ↔ 25 more languages, ~10–25 MB per pair. Needs an active-pair picker,
   bundled pairs (downloads would break zero-network), Latin-script first; Cyrillic/Greek need

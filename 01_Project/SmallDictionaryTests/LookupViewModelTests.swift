@@ -338,21 +338,25 @@ final class LookupViewModelTests: XCTestCase {
 
     // MARK: - Keyboard selection (wave 6)
 
-    func testSelectionStartsOnTopRowAndMovesClamped() async throws {
+    func testSelectionTraversesEveryTranslationAndClamps() async throws {
         let (viewModel, sleeper) = try makeViewModel()
 
         viewModel.query = "haus"
         await runSearch(on: viewModel, sleeper: sleeper)
 
-        XCTAssertEqual(viewModel.selectedResultID, viewModel.results.first?.id)
+        XCTAssertEqual(viewModel.selectedTargetID, viewModel.presentation.selectableTargets.first?.id)
 
-        // Way past the end: clamps at the last row, never wraps.
-        for _ in 0..<(viewModel.results.count + 3) { viewModel.moveSelectionDown() }
-        XCTAssertEqual(viewModel.selectedResultID, viewModel.results.last?.id)
+        for target in viewModel.presentation.selectableTargets {
+            XCTAssertEqual(viewModel.selectedTarget, target)
+            viewModel.moveSelectionDown()
+        }
+        // Way past the end: clamps at the last target, never wraps.
+        for _ in 0..<(viewModel.presentation.selectableTargets.count + 3) { viewModel.moveSelectionDown() }
+        XCTAssertEqual(viewModel.selectedTargetID, viewModel.presentation.selectableTargets.last?.id)
 
         // Way past the top: clamps at the first row.
-        for _ in 0..<(viewModel.results.count + 3) { viewModel.moveSelectionUp() }
-        XCTAssertEqual(viewModel.selectedResultID, viewModel.results.first?.id)
+        for _ in 0..<(viewModel.presentation.selectableTargets.count + 3) { viewModel.moveSelectionUp() }
+        XCTAssertEqual(viewModel.selectedTargetID, viewModel.presentation.selectableTargets.first?.id)
     }
 
     func testSelectionResetsWhenNewResultsLand() async throws {
@@ -366,10 +370,10 @@ final class LookupViewModelTests: XCTestCase {
         // A new page (different query, different results) restarts at the top.
         viewModel.query = "house"
         await runSearch(on: viewModel, sleeper: sleeper)
-        XCTAssertEqual(viewModel.selectedResultID, viewModel.results.first?.id)
+        XCTAssertEqual(viewModel.selectedTargetID, viewModel.presentation.selectableTargets.first?.id)
     }
 
-    func testConfirmSelectionCopiesFirstTranslationOfSelectedRow() async throws {
+    func testConfirmSelectionCopiesSecondTranslationOfSameEntry() async throws {
         let pasteboard = NSPasteboard.withUniqueName()
         let (viewModel, sleeper) = try makeViewModel(pasteboard: pasteboard)
 
@@ -377,16 +381,16 @@ final class LookupViewModelTests: XCTestCase {
         await runSearch(on: viewModel, sleeper: sleeper)
         viewModel.moveSelectionDown()
         let selected = try XCTUnwrap(
-            viewModel.results.first { $0.id == viewModel.selectedResultID }
+            viewModel.results.first { $0.id == viewModel.selectedTargetID?.resultID }
         )
-        let expected = try XCTUnwrap(selected.translations.first)
+        let expected = selected.translations[1]
 
         viewModel.confirmSelection()
 
         XCTAssertEqual(pasteboard.string(forType: .string), expected)
         XCTAssertEqual(
             viewModel.lastCopied,
-            CopyTarget(resultID: selected.id, translationIndex: 0)
+            CopyTarget(resultID: selected.id, translationIndex: 1)
         )
     }
 
@@ -406,11 +410,78 @@ final class LookupViewModelTests: XCTestCase {
         viewModel.query = "haus"
         await runSearch(on: viewModel, sleeper: sleeper)
         viewModel.moveSelectionDown()
-        XCTAssertNotNil(viewModel.selectedResultID)
+        XCTAssertNotNil(viewModel.selectedTargetID)
 
         viewModel.reset()
 
-        XCTAssertNil(viewModel.selectedResultID)
+        XCTAssertNil(viewModel.selectedTargetID)
+    }
+
+    func testAcceptedPageGroupingSurvivesPendingQueryReplacement() async throws {
+        let (viewModel, sleeper) = try makeViewModel()
+        viewModel.query = "haus"
+        await runSearch(on: viewModel, sleeper: sleeper)
+        XCTAssertEqual(viewModel.presentation.exactEntries.map(\.result.headword), ["Haus"])
+        let accepted = viewModel.presentation
+        viewModel.query = "house"
+        XCTAssertEqual(viewModel.presentation, accepted)
+        await runSearch(on: viewModel, sleeper: sleeper)
+        XCTAssertEqual(viewModel.presentation.query, "house")
+        XCTAssertEqual(viewModel.presentation.exactEntries.map(\.result.headword), ["house"])
+        XCTAssertEqual(viewModel.selectedTarget, viewModel.presentation.selectableTargets.first)
+    }
+
+    func testQueryReplacementClearsFeedbackBeforeDebounceAndRejectsOldTargetAfterPage() async throws {
+        let pasteboard = NSPasteboard.withUniqueName()
+        let (viewModel, sleeper) = try makeViewModel(pasteboard: pasteboard)
+        viewModel.query = "haus"
+        await runSearch(on: viewModel, sleeper: sleeper)
+        let oldTarget = try XCTUnwrap(viewModel.selectedTarget)
+        viewModel.confirmSelection()
+        await sleeper.waitForRequests(1)
+        let staleConfirmation = viewModel.confirmationTask
+        viewModel.query = "house"
+        XCTAssertNil(viewModel.lastCopied)
+        sleeper.releaseFirst()
+        await staleConfirmation?.value
+        await runSearch(on: viewModel, sleeper: sleeper)
+        viewModel.copyTarget(oldTarget.id)
+        XCTAssertNil(viewModel.lastCopied)
+        XCTAssertEqual(pasteboard.string(forType: .string), oldTarget.text)
+    }
+
+    func testClearRemovesActionableSelectionAndFeedback() async throws {
+        let pasteboard = NSPasteboard.withUniqueName()
+        let (viewModel, sleeper) = try makeViewModel(pasteboard: pasteboard)
+        viewModel.query = "haus"
+        await runSearch(on: viewModel, sleeper: sleeper)
+        viewModel.confirmSelection()
+        let copied = pasteboard.string(forType: .string)
+        viewModel.query = " "
+        XCTAssertNil(viewModel.selectedTarget)
+        XCTAssertNil(viewModel.selectedTargetID)
+        XCTAssertNil(viewModel.lastCopied)
+        XCTAssertTrue(viewModel.presentation.selectableTargets.isEmpty)
+        viewModel.confirmSelection()
+        XCTAssertEqual(pasteboard.string(forType: .string), copied)
+        sleeper.releaseAll()
+    }
+
+    func testSelectingTextDoesNotCopyAndCopyActionSelectsItsTarget() async throws {
+        let pasteboard = NSPasteboard.withUniqueName()
+        let (viewModel, sleeper) = try makeViewModel(pasteboard: pasteboard)
+        viewModel.query = "haus"
+        await runSearch(on: viewModel, sleeper: sleeper)
+        let targets = viewModel.presentation.selectableTargets
+        viewModel.selectTarget(targets[1].id)
+        XCTAssertEqual(viewModel.selectedTarget, targets[1])
+        XCTAssertNil(pasteboard.string(forType: .string))
+        viewModel.copyTarget(targets[2].id)
+        XCTAssertEqual(viewModel.selectedTarget, targets[2])
+        XCTAssertEqual(pasteboard.string(forType: .string), targets[2].text)
+        XCTAssertEqual(viewModel.lastCopied, CopyTarget(resultID: targets[2].id.resultID, translationIndex: 2))
+        viewModel.reset()
+        sleeper.releaseAll()
     }
 
     // MARK: - Reset

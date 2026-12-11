@@ -178,13 +178,13 @@ final class LookupPanelController: NSObject {
     /// While hidden only the stored height changes; the next `summon()`
     /// positions the new size normally.
     func setContentHeight(_ height: CGFloat) {
-        let vf = mouseScreen().visibleFrame
-        // The bare search bar is the floor; the visible frame is the ceiling
-        // (capping here keeps both edge clamps below satisfiable).
-        let newHeight = min(max(height, PanelPresentation.searchBarHeight), vf.height)
-        guard abs(newHeight - contentHeight) > 0.5 else { return }
-        contentHeight = newHeight
+        // Preserve the requested height so summoning on a larger screen can
+        // recover space previously capped by a smaller screen.
+        contentHeight = max(height, PanelPresentation.searchBarHeight)
         guard panel.isVisible else { return }
+        let vf = panel.screen?.visibleFrame ?? mouseScreen().visibleFrame
+        let newHeight = min(contentHeight, panel.frame.maxY - vf.minY)
+        guard abs(newHeight - panel.frame.height) > 0.5 else { return }
 
         var newFrame = panel.frame
         newFrame.size.height = newHeight
@@ -228,7 +228,7 @@ final class LookupPanelController: NSObject {
     /// frame, clamped so the panel never leaves the visible frame.
     private func panelFrame() -> NSRect {
         let vf = mouseScreen().visibleFrame
-        let size = NSSize(width: Self.panelWidth, height: contentHeight)
+        let size = NSSize(width: min(Self.panelWidth, vf.width), height: min(contentHeight, vf.height * (1 - Self.topAnchorFraction)))
 
         // Top-anchored in the upper third of the visible frame.
         let topEdge = vf.maxY - vf.height * Self.topAnchorFraction

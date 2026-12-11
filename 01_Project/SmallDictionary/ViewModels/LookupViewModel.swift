@@ -43,6 +43,9 @@ final class LookupViewModel {
     /// Rows to display while `phase == .results`; empty in every other phase.
     private(set) var results: [LookupResult] = []
 
+    private(set) var presentation: LookupPresentation = .empty
+    private(set) var selectedTargetID: LookupPresentation.TargetID?
+
     /// Which item was copied last, for inline "Copied" feedback. Clears itself
     /// after `copyConfirmationInterval`.
     private(set) var lastCopied: CopyTarget?
@@ -59,10 +62,6 @@ final class LookupViewModel {
 
     /// How long the "Copied" confirmation stays visible.
     static let copyConfirmationInterval: Duration = .milliseconds(1500)
-
-    /// Index into `results` of the keyboard-highlighted row. Clamped, never
-    /// wrapping; reset to the top whenever a new page of results lands.
-    private(set) var selectedIndex: Int = 0
 
     private static let logger = Logger(
         subsystem: "com.lucesumbrarum.SmallDictionary",
@@ -114,9 +113,12 @@ final class LookupViewModel {
         // that task is still in its debounce sleep or already mid-lookup.
         searchTask?.cancel()
         searchTask = nil
+        clearCopyFeedback()
 
         guard !trimmedQuery.isEmpty else {
             results = []
+            presentation = .empty
+            selectedTargetID = nil
             phase = .idle
             return
         }
@@ -139,13 +141,15 @@ final class LookupViewModel {
             // the apply below are one synchronous main-actor section, so no
             // new keystroke can slip in between them.
             guard !Task.isCancelled else { return }
-            self.apply(page)
+            self.apply(page, query: searchedQuery)
         }
     }
 
-    private func apply(_ page: LookupPage) {
+    private func apply(_ page: LookupPage, query: String) {
+        clearCopyFeedback()
         results = page.results
-        selectedIndex = 0  // every new page starts with the top row highlighted
+        presentation = LookupPresentation(query: query, results: page.results)
+        selectedTargetID = presentation.selectableTargets.first?.id
         switch page.state {
         case .results:
             phase = .results
@@ -167,41 +171,39 @@ final class LookupViewModel {
         copy(text: text, target: CopyTarget(resultID: result.id, translationIndex: nil))
     }
 
-    // MARK: - Keyboard selection
-    //
-    // The panel's arrow keys move a highlight through `results`; Return copies
-    // the highlighted row's first translation. Selection is view-model state
-    // (not @State) so the move/confirm logic is unit-testable headlessly.
+    // MARK: - Translation selection
 
-    /// Identity of the keyboard-highlighted row, for row highlighting and
-    /// scroll anchoring. Nil while there is nothing to select.
-    var selectedResultID: String? {
-        guard phase == .results, results.indices.contains(selectedIndex) else { return nil }
-        return results[selectedIndex].id
+    var selectedTarget: LookupPresentation.Target? {
+        guard phase == .results else { return nil }
+        return presentation.selectableTargets.first { $0.id == selectedTargetID }
     }
 
-    /// Moves the highlight one row down (clamped at the last row).
-    func moveSelectionDown() {
-        guard !results.isEmpty else { return }
-        selectedIndex = min(selectedIndex + 1, results.count - 1)
+    func selectTarget(_ id: LookupPresentation.TargetID) {
+        guard phase == .results, presentation.selectableTargets.contains(where: { $0.id == id }) else { return }
+        selectedTargetID = id
     }
 
-    /// Moves the highlight one row up (clamped at the first row).
-    func moveSelectionUp() {
-        guard !results.isEmpty else { return }
-        selectedIndex = max(selectedIndex - 1, 0)
+    func moveSelectionDown() { moveSelection(by: 1) }
+    func moveSelectionUp() { moveSelection(by: -1) }
+
+    private func moveSelection(by offset: Int) {
+        let targets = presentation.selectableTargets
+        guard phase == .results, !targets.isEmpty else { return }
+        let current = targets.firstIndex { $0.id == selectedTargetID } ?? 0
+        selectedTargetID = targets[min(max(current + offset, 0), targets.count - 1)].id
     }
 
-    /// Return key on the highlighted row: copies its first translation, or
-    /// the whole result when the row has no translations.
     func confirmSelection() {
-        guard phase == .results, results.indices.contains(selectedIndex) else { return }
-        let result = results[selectedIndex]
-        if result.translations.isEmpty {
-            copyResult(result)
-        } else {
-            copyTranslation(0, of: result)
-        }
+        guard let selectedTarget else { return }
+        copyTarget(selectedTarget.id)
+    }
+
+    /// Copy and highlight always identify the same target. Reject stale controls.
+    func copyTarget(_ id: LookupPresentation.TargetID) {
+        guard phase == .results,
+              let target = presentation.selectableTargets.first(where: { $0.id == id }) else { return }
+        selectedTargetID = id
+        copy(text: target.text, target: CopyTarget(resultID: id.resultID, translationIndex: id.translationIndex))
     }
 
     /// Copies a single translation of a result and shows "Copied" feedback.
@@ -210,10 +212,11 @@ final class LookupViewModel {
             Self.logger.error("Copy requested for translation \(index) of '\(result.headword)' (\(result.translations.count) translations).")
             return
         }
-        copy(text: result.translations[index], target: CopyTarget(resultID: result.id, translationIndex: index))
+        copyTarget(LookupPresentation.TargetID(resultID: result.id, translationIndex: index))
     }
 
     private func copy(text: String, target: CopyTarget) {
+        clearCopyFeedback()
         pasteboard.clearContents()
         guard pasteboard.setString(text, forType: .string) else {
             lastCopied = nil
@@ -239,6 +242,12 @@ final class LookupViewModel {
         }
     }
 
+    private func clearCopyFeedback() {
+        confirmationTask?.cancel()
+        confirmationTask = nil
+        lastCopied = nil
+    }
+
     // MARK: - Reset
 
     /// Clears everything: query, results, copy feedback and any pending
@@ -251,7 +260,8 @@ final class LookupViewModel {
         confirmationTask?.cancel()
         confirmationTask = nil
         lastCopied = nil
-        selectedIndex = 0
+        selectedTargetID = nil
+        presentation = .empty
         results = []
         phase = .idle
         query = ""  // its didSet re-runs the empty-input branch; idempotent

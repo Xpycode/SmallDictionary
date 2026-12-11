@@ -41,11 +41,12 @@ struct PanelRootView: View {
     private static let cornerRadius: CGFloat = 16
 
     @Environment(\.colorScheme) private var colorScheme
+    @State private var contentWidth: CGFloat = PanelPresentation.panelWidth
 
     /// Height the content currently wants — pure, derived from view-model
     /// state, so it changes exactly when the panel should resize.
     private var contentHeight: CGFloat {
-        PanelPresentation.contentHeight(phase: viewModel.phase, results: viewModel.results)
+        PanelPresentation.contentHeight(phase: viewModel.phase, presentation: viewModel.presentation, width: contentWidth)
     }
 
     var body: some View {
@@ -81,7 +82,20 @@ struct PanelRootView: View {
                         .frame(height: PanelPresentation.dividerHeight)
 
                     if viewModel.phase == .results {
-                        ResultsList(viewModel: viewModel)
+                        ResultsList(viewModel: viewModel, width: contentWidth)
+                        Rectangle()
+                            .fill(Color(nsColor: .separatorColor).opacity(0.5))
+                            .frame(height: PanelPresentation.dividerHeight)
+                        ScrollView {
+                            Text(footerText)
+                                .font(.system(size: 11))
+                                .foregroundStyle(.secondary)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .padding(.horizontal, 26)
+                                .padding(.vertical, 12)
+                        }
+                        .frame(height: PanelPresentation.footerHeight)
                     } else {
                         EmptyStateView(viewModel: viewModel)
                     }
@@ -90,6 +104,13 @@ struct PanelRootView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .clipShape(panelShape)
+        .background {
+            GeometryReader { geometry in
+                Color.clear
+                    .onAppear { contentWidth = geometry.size.width }
+                    .onChange(of: geometry.size.width) { _, width in contentWidth = width }
+            }
+        }
         .onKeyPress(.escape) {
             onEscape()
             return .handled
@@ -107,6 +128,13 @@ struct PanelRootView: View {
         // owns what happens with it (and clamps against the screen).
         .onAppear { onHeightChange(contentHeight) }
         .onChange(of: contentHeight) { _, height in onHeightChange(height) }
+    }
+
+    private var footerText: String {
+        guard let target = viewModel.selectedTarget else { return "Select a translation to copy" }
+        let copied = viewModel.lastCopied == LookupViewModel.CopyTarget(
+            resultID: target.id.resultID, translationIndex: target.id.translationIndex)
+        return "Return · Copy \(target.text)" + (copied ? " — Copied" : "")
     }
 
     // MARK: - Search row
@@ -189,5 +217,5 @@ private struct GearButton: NSViewRepresentable {
 
 #Preview {
     PanelRootView()
-        .frame(width: 480, height: 320)
+        .frame(width: 640, height: 560)
 }

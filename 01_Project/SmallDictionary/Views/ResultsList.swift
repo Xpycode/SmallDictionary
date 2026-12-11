@@ -1,180 +1,142 @@
 import SwiftUI
+import AppKit
 
-/// File-scope alias: `CopyTarget` nests inside `LookupViewModel`.
-private typealias CopyTarget = LookupViewModel.CopyTarget
-
-/// Results list for the lookup panel: one fixed-height row per hit with a
-/// rounded keyboard-selection fill and a quieter hover fill, scrollbars hidden
-/// (launcher convention). Rows are two columns (2026-12-11): the original word
-/// small and quiet on the left, the translations large on the right — the
-/// translation is what the user came for. Rows render to `PanelPresentation`
-/// metrics — fixed line frames — so the laid-out height always matches the
-/// panel's height math.
-///
-/// Copy affordances: clicking a translation copies exactly that translation;
-/// the row's "Copy" label (shown on the selected or hovered row only) copies
-/// the whole result. Copy labels are plain words ("Copy", "Copied") — no key
-/// or gesture glyphs.
-struct ResultsList: View {
-
+/// Native controls deliberately refuse first responder: clicking a translation
+/// selects it while the search editor stays ready for the next keystroke.
+struct ResultsList: NSViewRepresentable {
     let viewModel: LookupViewModel
+    let width: CGFloat
 
-    var body: some View {
-        ScrollViewReader { proxy in
-            ScrollView(showsIndicators: false) {
-                LazyVStack(alignment: .leading, spacing: PanelPresentation.rowSpacing) {
-                    ForEach(viewModel.results) { result in
-                        ResultRow(
-                            viewModel: viewModel,
-                            result: result,
-                            isSelected: viewModel.selectedResultID == result.id
-                        )
-                        .frame(height: PanelPresentation.rowHeight(for: result))
-                        // Stable identity for ScrollViewReader anchoring.
-                        .id(result.id)
-                    }
-                }
-                .padding(.horizontal, 6)
-                .padding(.vertical, PanelPresentation.listVerticalPadding)
-            }
-            // Keep the keyboard-highlighted row visible. Selection only moves
-            // via the arrow keys (hover does not select), so there is no
-            // hover→scroll feedback loop to guard against.
-            .onChange(of: viewModel.selectedResultID) { _, selectedID in
-                guard let selectedID else { return }
-                withAnimation(.easeInOut(duration: 0.1)) {
-                    proxy.scrollTo(selectedID, anchor: .center)
-                }
-            }
+    func makeNSView(context: Context) -> ResultScrollView {
+        let scroll = ResultScrollView()
+        scroll.drawsBackground = false
+        scroll.hasVerticalScroller = true
+        scroll.scrollerStyle = .overlay
+        scroll.autohidesScrollers = true
+        scroll.documentView = ResultDocument()
+        return scroll
+    }
+
+    func updateNSView(_ scroll: ResultScrollView, context: Context) {
+        // Reading observable state here registers updates for selection and feedback.
+        let selected = viewModel.selectedTargetID
+        let copied = viewModel.lastCopied
+        let presentation = viewModel.presentation
+        let geometry = PanelPresentation.layout(presentation, width: width)
+        guard let document = scroll.documentView as? ResultDocument else { return }
+        let pageChanged = scroll.page != presentation
+        let shouldReveal = scroll.selection != selected || pageChanged || scroll.layoutWidth != width
+        scroll.selection = selected
+        scroll.page = presentation
+        scroll.layoutWidth = width
+        document.subviews.forEach { $0.removeFromSuperview() }
+        document.frame = CGRect(x: 0, y: 0, width: width, height: geometry.height)
+        for label in geometry.labels {
+            let view = ResultLabel(frame: label.frame)
+            view.text = label.text
+            view.size = label.size
+            view.bold = label.bold
+            view.setAccessibilityElement(true)
+            view.setAccessibilityRole(.staticText)
+            view.setAccessibilityLabel(label.text)
+            document.addSubview(view)
+        }
+        for rect in geometry.dividers {
+            let line = NSBox(frame: rect)
+            line.boxType = .separator
+            document.addSubview(line)
+        }
+        for item in geometry.targets {
+            let active = item.target.id == selected
+            let confirmed = copied == LookupViewModel.CopyTarget(resultID: item.target.id.resultID, translationIndex: item.target.id.translationIndex)
+            let background = ResultSelection(frame: item.frame)
+            background.selected = active
+            document.addSubview(background)
+            let select = ResultAction(frame: item.textFrame)
+            select.text = item.target.isHeadwordFallback ? "\(item.target.text) (headword; no translation)" : item.target.text
+            select.size = item.size
+            select.state = active ? .on : .off
+            select.setAccessibilityLabel("Select \(select.text)")
+            select.setAccessibilityValue(active ? "Selected" : "Not selected")
+            select.toolTip = select.text
+            select.onClick = { viewModel.selectTarget(item.target.id) }
+            document.addSubview(select)
+            let copy = ResultAction(frame: item.copyFrame)
+            copy.text = confirmed ? "Copied" : "Copy"
+            copy.size = 12
+            copy.ink = .controlAccentColor
+            copy.setAccessibilityLabel("\(confirmed ? "Copied" : "Copy") \(item.target.text)")
+            copy.onClick = { viewModel.copyTarget(item.target.id) }
+            document.addSubview(copy)
+        }
+        if pageChanged {
+            scroll.contentView.scroll(to: .zero)
+            scroll.reflectScrolledClipView(scroll.contentView)
+        }
+        if shouldReveal, let item = geometry.targets.first(where: { $0.target.id == selected }) {
+            // Repeat after viewport layout: the height relay may resize the panel
+            // in the same update as a new accepted page or a width change.
+            scroll.pendingReveal = item.frame.insetBy(dx: 0, dy: -4)
+            scroll.needsLayout = true
         }
     }
 }
 
-// MARK: - ResultRow (private)
-
-private struct ResultRow: View {
-
-    let viewModel: LookupViewModel
-    let result: LookupResult
-    let isSelected: Bool
-
-    @State private var isHovered = false
-
-    /// Compact direction tag under the original word; VoiceOver reads the
-    /// spelled-out form.
-    private var directionTag: (short: String, spoken: String) {
-        switch result.lang {
-        case .german: return ("DE → EN", "German to English")
-        case .english: return ("EN → DE", "English to German")
-        }
-    }
-
-    private var wholeResultCopied: Bool {
-        viewModel.lastCopied == CopyTarget(resultID: result.id, translationIndex: nil)
-    }
-
-    /// "Copy" stays out of the way until the row is selected or hovered (or
-    /// is confirming a copy).
-    private var showsCopyLabel: Bool {
-        isSelected || isHovered || wholeResultCopied
-    }
-
-    var body: some View {
-        // Fixed line frames mirror PanelPresentation.rowHeight: 7pt vertical
-        // padding; left column 17pt per original-word line + 13pt tag; right
-        // column 20pt per translation.
-        let headwordLines = PanelPresentation.headwordLineCount(result.headword)
-        HStack(alignment: .firstTextBaseline, spacing: PanelPresentation.columnGap) {
-            VStack(alignment: .leading, spacing: 0) {
-                Text(result.headword)
-                    .font(.system(size: PanelPresentation.headwordFontSize, weight: .medium))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(headwordLines)
-                    .truncationMode(.tail)
-                    .frame(
-                        height: PanelPresentation.headwordLineHeight * CGFloat(headwordLines),
-                        alignment: .topLeading
-                    )
-                Text(directionTag.short)
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(.tertiary)
-                    .lineLimit(1)
-                    .frame(height: PanelPresentation.directionTagLineHeight, alignment: .leading)
-                    .accessibilityLabel(directionTag.spoken)
-            }
-            .frame(width: PanelPresentation.headwordColumnWidth, alignment: .leading)
-
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                VStack(alignment: .leading, spacing: 0) {
-                    ForEach(result.translations.indices, id: \.self) { index in
-                        TranslationLine(
-                            text: result.translations[index],
-                            showsCopied: viewModel.lastCopied
-                                == CopyTarget(resultID: result.id, translationIndex: index),
-                            onCopy: { viewModel.copyTranslation(index, of: result) }
-                        )
-                        .frame(height: PanelPresentation.translationLineHeight, alignment: .center)
-                    }
-                }
-                Spacer(minLength: 0)
-                if showsCopyLabel {
-                    Text(wholeResultCopied ? "Copied" : "Copy")
-                        .font(.caption)
-                        .foregroundStyle(.tertiary)
-                        .frame(height: PanelPresentation.translationLineHeight, alignment: .center)
-                        .onTapGesture { viewModel.copyResult(result) }
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .padding(.vertical, PanelPresentation.rowVerticalPadding)
-        .padding(.horizontal, 12)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(rowBackground)
-        .contentShape(Rectangle())
-        .onHover { hovering in isHovered = hovering }
-    }
-
-    /// Rounded fill behind the row: accent-tinted for the keyboard selection,
-    /// a whisper of label color for hover (scheme-adaptive via .labelColor).
-    @ViewBuilder
-    private var rowBackground: some View {
-        ZStack {
-            if isSelected {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(Color(nsColor: .controlAccentColor).opacity(0.25))
-            } else if isHovered {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(Color(nsColor: .labelColor).opacity(0.06))
-            }
+final class ResultScrollView: NSScrollView {
+    var selection: LookupPresentation.TargetID?
+    var page: LookupPresentation = .empty
+    var layoutWidth: CGFloat = 0
+    var pendingReveal: CGRect?
+    override func layout() {
+        super.layout()
+        if let rect = pendingReveal, let documentView {
+            pendingReveal = nil
+            documentView.scrollToVisible(rect)
         }
     }
 }
-
-// MARK: - TranslationLine (private)
-
-/// One translation of a hit: clicking it copies exactly this translation and
-/// briefly confirms with an inline "Copied" tag. A click target, not a
-/// button, so clicking never moves first responder away from the search field.
-private struct TranslationLine: View {
-
-    let text: String
-    let showsCopied: Bool
-    let onCopy: () -> Void
-
-    var body: some View {
-        HStack(spacing: 4) {
-            Text(text)
-                .font(.system(size: PanelPresentation.translationFontSize))
-                .foregroundStyle(.primary)
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .onTapGesture(perform: onCopy)
-            if showsCopied {
-                Text("Copied")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-            }
+private final class ResultDocument: NSView {
+    override var isFlipped: Bool { true }
+}
+private final class ResultLabel: NSView {
+    var text = ""
+    var size: CGFloat = 14
+    var bold = false
+    override var isFlipped: Bool { true }
+    override func draw(_ dirtyRect: NSRect) {
+        (text as NSString).draw(with: bounds, options: [.usesLineFragmentOrigin, .usesFontLeading],
+            attributes: PanelPresentation.attributes(size: size, bold: bold, color: size == 18 ? .labelColor : .secondaryLabelColor))
+    }
+}
+private final class ResultSelection: NSView {
+    var selected = false
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    override func draw(_ dirtyRect: NSRect) {
+        if selected {
+            NSColor.controlAccentColor.withAlphaComponent(0.18).setFill()
+            NSBezierPath(roundedRect: bounds, xRadius: 8, yRadius: 8).fill()
         }
+    }
+}
+private final class ResultAction: NSButton {
+    var text = ""
+    var size: CGFloat = 15
+    var ink: NSColor = .labelColor
+    var onClick: (() -> Void)?
+    override var acceptsFirstResponder: Bool { false }
+    override var isFlipped: Bool { true }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        isBordered = false
+        setButtonType(.momentaryChange)
+        target = self
+        action = #selector(activate)
+    }
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+    @objc private func activate() { onClick?() }
+    override func draw(_ dirtyRect: NSRect) {
+        (text as NSString).draw(with: bounds, options: [.usesLineFragmentOrigin, .usesFontLeading],
+            attributes: PanelPresentation.attributes(size: size, color: ink))
     }
 }

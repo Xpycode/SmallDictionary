@@ -1,4 +1,159 @@
-# Implementation Plan — SmallDictionary v1
+# Implementation Plan — Answer-first results
+
+**Selected scope (2026-12-11):** approved layout 2; implementation planning requested.
+**Progress:** 1/3 tasks complete; external acceptance AF-E1 open.
+Unchecked tasks are pending unless explicitly marked otherwise. This section owns AF task
+state; the v1 plan and its evidence below remain historical, including its open icon gate.
+
+## Answer-first goal and references
+
+Show exact entries prominently with individually selectable/copyable translations, followed
+by compact related results. Preserve offline lookup, ranking, keyboard focus and agent behavior.
+
+- Requirements: [Answer-first layout](docs/specs/answer-first-layout.md).
+- Existing baseline: [Offline lookup](docs/specs/offline-word-lookup.md); the new spec supersedes
+  only result presentation and selection/copy interaction.
+- Approved browser reference (local, gitignored):
+  `/Users/sim/ProgrammingProjects/1-macOS/SmallDictionary/04_Exports/design-preview/answer-first-browser.html`.
+  Requirements are recorded in the spec so this plan does not depend on that local file surviving.
+
+## Answer-first acceptance
+
+- Exact and related results are visibly separated without dropping either language direction.
+- Selection, highlight, Return, Copy and confirmation all identify the same single translation.
+- Empty, no-exact, long-content and many-result states remain usable; panel height and scroll
+  anchoring reflect the rendered layout.
+- Scoped automated validation and Atlas screenshots pass; user trial remains AF-E1 until performed.
+
+## Answer-first execution schedule and ownership
+
+- Execution authorized 2026-12-11. User confirmed the other session is finished and this checkout
+  may be used. Coordinator owns Git on `feature/answer-first-layout`; remote preflight was 0 ahead/0 behind.
+- Before source edits, re-read status/diffs and coordinate ownership with the other active session;
+  a clean worktree is not proof that the other session has stopped. If overlap is unresolved,
+  use an isolated checkout and agree integration ownership before merging work.
+- Three serial waves: AF-1 establishes the selection/presentation contract; AF-2 integrates that
+  contract into the visible app; AF-3 verifies the integrated result. No safe parallel code tasks:
+  selection, result rendering and height/scroll behavior are tightly coupled.
+- Coordinator owns tracking documents, generation of the Xcode project if needed, build/test
+  directories and integration. Source roots below are relative to `01_Project/SmallDictionary/`;
+  test roots are relative to `01_Project/SmallDictionaryTests/`.
+- Preserve existing v1 records, icon gate, website/release work and other-session changes.
+- Execute using `/Users/sim/ProgrammingProjects/0-DIRECTIONS/__DIRECTIONS/commands/execute.md`.
+
+## Answer-first tasks
+
+### AF wave 1 — presentation and selection contract
+
+- [x] **AF-1: Model grouped results and translation-level selection.**
+  - Depends on: none. External gates: source-write ownership resolved before editing.
+  - Owns: `ViewModels/LookupViewModel.swift`, new `Views/LookupPresentation.swift` if needed,
+    `LookupViewModelTests.swift`, new `LookupPresentationTests.swift` if needed.
+  - Interface: immutable presentation of the accepted result page (exact groups, related entries,
+    flat ordered selectable targets). Target identity is language/headword + translation index;
+    no-translation entries have an explicit headword fallback. Keep a compatibility adapter
+    for existing row-based callers until AF-2 migrates them.
+  - Exact classification uses `Fold.queryVariants` for the query that produced the accepted page
+    and `Fold.fold` of the returned headword, not the live in-progress search field. Preserve store
+    ordering and both directions; do not relabel an old page against a newer query during debounce.
+  - Success: arrow keys traverse every translation in visual order and clamp at boundaries;
+    Return copies the selected text to the injected pasteboard; new pages/reset/clear cannot
+    retain invalid selection or misleading copy feedback. Query cancellation still wins races.
+  - Backpressure: command A below, including fixtures for mixed directions, folded exact matching,
+    no exact hit, zero translations, repeated target text, reset and query replacement.
+
+### AF wave 2 — integrated answer-first panel
+
+- [ ] **AF-2: Render the approved layout and wire all interactions.**
+  - State: implemented; automated checks passed; native visual verification pending.
+  - Depends on: AF-1's accepted presentation/target contract. External gates: none beyond shared
+    source ownership; visual placement was approved in the browser preview.
+  - Owns: `Views/ResultsList.swift`, `Views/PanelPresentation.swift`, `Views/PanelRootView.swift`,
+    result control wrappers under `Views/`, `ViewModels/LookupViewModel.swift` (adapter removal),
+    `PanelPresentationTests.swift`; touch `Views/SearchField.swift` or
+    `Panel/LookupPanelController.swift` only where integrated sizing/focus wiring requires it.
+  - Interface: existing root → search callbacks → view model flow stays intact; grouped result
+    layout and height calculation share metrics; scroll anchors use individual target identities.
+  - Placement: replace the body/row components of ResultsList; put the compact action footer
+    below results in PanelRootView; keep the existing search and settings row at the top.
+  - Success: exact answer has a headword/direction heading and distinct translation rows with
+    visible Copy actions. Related entries retain aligned columns. No empty section headers.
+    Selection changes on translation activation; Copy/Return copies only that translation and
+    confirms it. Search remains ready for typing. Use AppKit-backed controls, semantic colors,
+    accessible labels and spelled-out shortcut names. No decorative preview labels/dot grid.
+  - Start from the approved 640-point-wide reference, adapt height to content/screen, and retain
+    idle collapse. Long text must remain recoverable and must never overlap actions/footer;
+    avoid arbitrary ellipses that conceal differences between translations.
+  - Remove the temporary row-selection adapters only after all callers/tests migrate. Whole-entry
+    copy may remain an internal API; no ambiguous whole-entry Copy action in this layout.
+  - Backpressure: commands A and B below, plus inspect fresh app via Atlas before claiming visual
+    correctness. Final screenshot/journey evidence belongs to AF-3.
+
+### AF wave 3 — integrated verification and handoff
+
+- [ ] **AF-3: Verify behavior, visual states and produce a trial artifact.**
+  - State: automated validation complete; blocked on helper-only global summon permission.
+    Atlas cannot target input to the agent app before it has a window. App/PID-targeted attempts
+    were refused with no input sent. One helper-global Option-Space was requested, not performed.
+  - Depends on: AF-2. External gates: Atlas ready and shared helper available for visual evidence.
+  - Owns: validation evidence under `04_Exports/AnswerFirst/`, execution log and handoff notes;
+    fixes return to their source owner and invalidate only affected checks.
+  - Success: commands A/B pass with actual logs; scoped regression checks cover ranking/folding
+    and changed selection/geometry; Atlas verifies exact/related layout, long/many results,
+    selection/copy feedback, focus, light/dark readability and panel bounds. Preserve the fresh
+    app path/identity and screenshot evidence, close the helper app, then hand off under the
+    authorized fresh-build procedure (respect newer keep-running/no-control limits).
+  - Do not run all tests blindly: `PanelControllerTests` summons real windows. The inspected
+    `SmallDictionaryChecks` target is unhosted, but that alone does not make every test headless.
+    Use private pasteboards, fixture DBs and explicitly selected headless suites; inspect setup
+    before adding any suite. No user's desktop clicks/keys/clipboard changes.
+  - Backpressure: A/B plus Atlas screenshot and observable copy/focus evidence; log passes,
+    failures, blocked states and not-run cases separately. No release/notarization/upload in scope.
+
+### Planned validation commands (not run during planning)
+
+Run from `/Users/sim/ProgrammingProjects/1-macOS/SmallDictionary` after rechecking startup effects
+per the master's `34_testing.md`. Use a task-owned derived-data directory; never clean another run.
+
+**A — selected headless behavior/geometry suites** (include LookupPresentationTests if introduced):
+
+```bash
+xcodebuild test -project 01_Project/SmallDictionary.xcodeproj -scheme SmallDictionaryChecks -configuration Debug -derivedDataPath 04_Exports/AnswerFirst/DerivedData -only-testing:SmallDictionaryTests/LookupViewModelTests -only-testing:SmallDictionaryTests/PanelPresentationTests -only-testing:SmallDictionaryTests/FoldTests -only-testing:SmallDictionaryTests/DictionaryStoreTests
+```
+
+**B — runnable Debug app:**
+
+```bash
+xcodebuild -project 01_Project/SmallDictionary.xcodeproj -scheme SmallDictionary -configuration Debug -derivedDataPath 04_Exports/AnswerFirst/DerivedData build
+```
+
+If the generated project lacks newly added files, coordinator regenerates from
+`01_Project/project.yml` after reconciling its current diff. Retain raw output/exit status and
+use a unique result bundle for each test run. Atlas procedure comes from the installed atlas skill.
+
+## Answer-first external checks
+
+- [ ] **AF-E1: User acceptance of the fresh native panel.**
+  - Depends on: AF-3. Requires: user trial; browser-preview approval is not native-app acceptance.
+  - Owns: recorded user result. Gates final layout acceptance, not independent code/test work.
+  - Finite trial: summon and search maintenance; choose Wartung then Unterhalt with arrow keys;
+    Return copies exactly the chosen text; Copy does the same; related translations are individually
+    reachable; search a German word and a query with no exact result; clear/retype and dismiss.
+    Pass when hierarchy/size are acceptable and these interactions behave as specified.
+  - While unavailable: retain validated artifact/evidence and report acceptance pending.
+
+## Answer-first execution log
+
+| Tasks | Assignment / serial reason | Evidence | Commit / exception | Next action |
+|---|---|---|---|---|
+| Planning | Coordinator; coupled source/selection/geometry changes | Source and test-configuration inspection; no tests/builds run | No commit requested | AF-1 ready after execution request and source-ownership check |
+| AF-1 started | Fresh-context agent `af1`; serial dependency contract first | User resolved other-session ownership; selected tests use unhosted support framework/private pasteboards | Feature branch created | Implement then validate AF-1 |
+| AF-1 | Agent implementation, coordinator diff review and test run | 56 tests passed, `04_Exports/AnswerFirst/AF1-retry.xcresult`; initial sandbox compiler failure retained in af1-tests.log | Commit grouped with AF-2 integration | AF-2 assigned to fresh-context agent; independent state review in parallel |
+| AF-2 / AF-3 | Fresh-context `af2`, independent `af2_review`, coordinator integration | 62 focused tests passed in AF-final.xcresult; final Debug build succeeded; both independent reviews found no actionable defects. Details: `04_Exports/AnswerFirst/validation.md` | Source checkpoint on feature branch; native acceptance not claimed | Helper-only global summon approval pending; helper app closed and cleanup empty. AF-E1 remains open |
+
+---
+
+# Historical implementation plan — SmallDictionary v1
 
 > **Persists across sessions.** Execute using the shared `commands/execute.md` procedure.
 > Repair scheduling errors while preserving task IDs, completed evidence and approved scope.

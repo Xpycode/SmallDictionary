@@ -1,98 +1,125 @@
 import AppKit
 
-/// Single source of truth for the lookup panel's geometry (wave 6). The view
-/// layer renders to these metrics and the height function is pure, so the
-/// panel's Spotlight-style resize is unit-testable headlessly — the controller
-/// only ever needs `contentHeight(phase:results:)`.
+/// The same measured rectangles drive native drawing, scrolling and panel sizing.
+@MainActor
 enum PanelPresentation {
-
-    // MARK: - Metrics
-
-    static let panelWidth: CGFloat = 480
+    static let panelWidth: CGFloat = 640
     static let searchBarHeight: CGFloat = 56
     static let dividerHeight: CGFloat = 1
     static let listVerticalPadding: CGFloat = 6
-    static let rowSpacing: CGFloat = 2
     static let noMatchRowHeight: CGFloat = 40
     static let unavailableHeight: CGFloat = 96
-    /// Height cap: beyond this the results area scrolls instead of growing.
-    static let maxPanelHeight: CGFloat = 420
+    static let maxPanelHeight: CGFloat = 640
+    static let footerHeight: CGFloat = 44
 
-    // MARK: - Result row (two columns)
+    struct Label {
+        let text: String
+        let frame: CGRect
+        let size: CGFloat
+        let bold: Bool
+    }
+    struct TargetFrame {
+        let target: LookupPresentation.Target
+        let frame: CGRect
+        let textFrame: CGRect
+        let copyFrame: CGRect
+        let size: CGFloat
+    }
+    struct Layout {
+        var labels: [Label] = []
+        var targets: [TargetFrame] = []
+        var dividers: [CGRect] = []
+        var height: CGFloat = 0
+    }
 
-    /// Row content width: panel minus the list's 6pt side insets and the
-    /// row's 12pt side padding.
-    static let rowContentWidth: CGFloat = panelWidth - 2 * 6 - 2 * 12
-    /// Left column (original word + direction tag), ~40% of the row.
-    static let headwordColumnWidth: CGFloat = 170
-    static let columnGap: CGFloat = 12
-    static let rowVerticalPadding: CGFloat = 7
-    /// Original word: 13pt medium, secondary, wraps to at most two lines.
-    static let headwordFontSize: CGFloat = 13
-    static let headwordLineHeight: CGFloat = 17
-    static let headwordMaxLines = 2
-    /// "EN → DE" tag under the original word.
-    static let directionTagLineHeight: CGFloat = 13
-    /// Translations: 15pt regular, primary, one per line.
-    static let translationFontSize: CGFloat = 15
-    static let translationLineHeight: CGFloat = 20
+    static func attributes(size: CGFloat, bold: Bool = false, color: NSColor = .labelColor) -> [NSAttributedString.Key: Any] {
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineBreakMode = .byCharWrapping
+        return [.font: NSFont.systemFont(ofSize: size, weight: bold ? .semibold : .regular),
+                .paragraphStyle: paragraph, .foregroundColor: color]
+    }
 
-    /// Lines the original word needs in the left column (1…2). Measured with
-    /// the same system font the row renders, so wrapping matches the view;
-    /// anything longer than two lines truncates.
-    static func headwordLineCount(_ headword: String) -> Int {
-        let font = NSFont.systemFont(ofSize: headwordFontSize, weight: .medium)
-        func height(_ text: String) -> CGFloat {
-            (text as NSString).boundingRect(
-                with: NSSize(width: headwordColumnWidth, height: .greatestFiniteMagnitude),
-                options: [.usesLineFragmentOrigin, .usesFontLeading],
-                attributes: [.font: font]
-            ).height
+    static func textHeight(_ text: String, width: CGFloat, size: CGFloat, bold: Bool = false) -> CGFloat {
+        ceil((text as NSString).boundingRect(
+            with: NSSize(width: max(1, width), height: .greatestFiniteMagnitude),
+            options: [.usesLineFragmentOrigin, .usesFontLeading],
+            attributes: attributes(size: size, bold: bold)
+        ).height) + 2
+    }
+
+    static func direction(_ language: DictionaryLanguage) -> String {
+        language == .german ? "German → English" : "English → German"
+    }
+
+    static func layout(_ presentation: LookupPresentation, width: CGFloat) -> Layout {
+        var layout = Layout()
+        // Reserve room for the native overlay scroller as well as outer padding.
+        let inner = max(1, width - 48)
+        var y: CGFloat = 20
+        func label(_ text: String, x: CGFloat = 24, width: CGFloat? = nil, size: CGFloat, bold: Bool = false) {
+            let w = width ?? inner
+            let h = textHeight(text, width: w, size: size, bold: bold)
+            layout.labels.append(Label(text: text, frame: CGRect(x: x, y: y, width: w, height: h), size: size, bold: bold))
+            y += h
         }
-        let lines = Int((height(headword) / height("A")).rounded())
-        return min(max(lines, 1), headwordMaxLines)
+        func target(_ target: LookupPresentation.Target, x: CGFloat, width: CGFloat, size: CGFloat) {
+            let textWidth = max(1, width - 84)
+            let text = target.isHeadwordFallback ? "\(target.text) (headword; no translation)" : target.text
+            let h = max(size == 21 ? 46 : 34, textHeight(text, width: textWidth, size: size) + 16)
+            let frame = CGRect(x: x, y: y, width: width, height: h)
+            layout.targets.append(TargetFrame(target: target, frame: frame,
+                textFrame: CGRect(x: x + 12, y: y + 8, width: textWidth, height: h - 16),
+                copyFrame: CGRect(x: x + width - 64, y: y + 12, width: 60, height: 20), size: size))
+            y += h
+        }
+        for entry in presentation.exactEntries {
+            label("EXACT MATCH", size: 10, bold: true)
+            y += 5
+            let headingY = y
+            let headingWidth = max(1, inner - 160)
+            label(entry.result.headword, width: headingWidth, size: 18, bold: true)
+            let headingBottom = y
+            y = headingY + 4
+            label(direction(entry.result.lang), x: 24 + headingWidth + 12, width: 148, size: 12)
+            y = max(y, headingBottom) + 12
+            for item in entry.targets { target(item, x: 16, width: max(1, width - 32), size: 21) }
+            y += 16
+        }
+        if let heading = presentation.relatedHeading {
+            if !presentation.exactEntries.isEmpty {
+                layout.dividers.append(CGRect(x: 24, y: y, width: inner, height: 1))
+                y += 16
+            }
+            label(heading, size: 12, bold: true)
+            if let language = presentation.relatedLanguage { label(direction(language), size: 11) }
+            y += 10
+            let leftWidth = max(1, inner * 0.40)
+            let rightX = 24 + leftWidth + 12
+            let rightWidth = max(1, width - 16 - rightX)
+            for entry in presentation.relatedEntries {
+                let top = y
+                label(entry.result.headword, width: leftWidth, size: 14)
+                if presentation.relatedLanguage == nil {
+                    label(direction(entry.result.lang), width: leftWidth, size: 11)
+                }
+                let leftBottom = y
+                y = top
+                for item in entry.targets { target(item, x: rightX, width: rightWidth, size: 15) }
+                y = max(y, leftBottom) + 10
+            }
+        }
+        layout.height = y + 10
+        return layout
     }
 
-    /// Fixed result-row height: 7+7 vertical padding around the taller of the
-    /// two columns — left: original word (17pt per line) + 13pt direction tag;
-    /// right: 20pt per translation. Rendering MUST mirror this (fixed line
-    /// frames) or the panel's height math drifts from the laid-out content.
-    static func rowHeight(headwordLines: Int, translationCount: Int) -> CGFloat {
-        let left = headwordLineHeight * CGFloat(headwordLines) + directionTagLineHeight
-        let right = translationLineHeight * CGFloat(max(translationCount, 1))
-        return 2 * rowVerticalPadding + max(left, right)
-    }
-
-    static func rowHeight(for result: LookupResult) -> CGFloat {
-        rowHeight(
-            headwordLines: headwordLineCount(result.headword),
-            translationCount: result.translations.count
-        )
-    }
-
-    // MARK: - Content height
-
-    /// Desired panel height for the current lookup state. `.idle` collapses
-    /// the panel to the bare search bar (Spotlight-style).
-    static func contentHeight(phase: LookupViewModel.Phase, results: [LookupResult]) -> CGFloat {
-        let bar = searchBarHeight
+    static func contentHeight(phase: LookupViewModel.Phase, presentation: LookupPresentation, width: CGFloat = panelWidth) -> CGFloat {
         switch phase {
-        case .idle:
-            return bar
-        case .noMatch:
-            return bar + dividerHeight + listVerticalPadding + noMatchRowHeight + listVerticalPadding
-        case .databaseUnavailable:
-            return bar + dividerHeight + listVerticalPadding + unavailableHeight + listVerticalPadding
+        case .idle: return searchBarHeight
+        case .noMatch: return searchBarHeight + dividerHeight + 2 * listVerticalPadding + noMatchRowHeight
+        case .databaseUnavailable: return searchBarHeight + dividerHeight + 2 * listVerticalPadding + unavailableHeight
         case .results:
-            // An empty `.results` page cannot occur (the store publishes
-            // `.noMatch` instead), but collapsing to the bar keeps the math
-            // total even if that ever changes.
-            guard !results.isEmpty else { return bar }
-            let rowsHeight = results
-                .map { rowHeight(for: $0) }
-                .reduce(0) { $0 + $1 + rowSpacing } - rowSpacing
-            let listHeight = listVerticalPadding + rowsHeight + listVerticalPadding
-            return min(bar + dividerHeight + listHeight, maxPanelHeight)
+            guard !presentation.selectableTargets.isEmpty else { return searchBarHeight }
+            return min(maxPanelHeight, searchBarHeight + dividerHeight + layout(presentation, width: width).height + dividerHeight + footerHeight)
         }
     }
 }

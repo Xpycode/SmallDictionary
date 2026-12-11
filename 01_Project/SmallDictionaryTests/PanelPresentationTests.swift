@@ -1,119 +1,78 @@
 import XCTest
 @testable import SmallDictionaryTestSupport
 
-/// Wave-6 tests for the panel's pure geometry math (`PanelPresentation`).
-/// The rendered views must match these metrics exactly (fixed line frames),
-/// so the controller can resize the panel from the numbers alone.
+/// Pure geometry; no windows, application launch, or system pasteboard.
 @MainActor
 final class PanelPresentationTests: XCTestCase {
-
-    // MARK: - Fixtures
-
-    private func result(_ headword: String, translations: [String]) -> LookupResult {
-        LookupResult(
-            lang: .german, headword: headword, translations: translations,
-            maxScore: nil, relImportance: nil
-        )
+    private func result(_ word: String, _ translations: [String], lang: DictionaryLanguage = .english) -> LookupResult {
+        LookupResult(lang: lang, headword: word, translations: translations, maxScore: nil, relImportance: nil)
     }
 
-    /// Row height for a synthetic page, used to build expected totals.
-    private func rowsHeight(_ results: [LookupResult]) -> CGFloat {
-        results
-            .map { PanelPresentation.rowHeight(for: $0) }
-            .reduce(0) { $0 + $1 + PanelPresentation.rowSpacing }
-            - PanelPresentation.rowSpacing
+    func testIdleAndEmptyPagesCollapse() {
+        XCTAssertEqual(PanelPresentation.contentHeight(phase: .idle, presentation: .empty), 56)
+        XCTAssertEqual(PanelPresentation.contentHeight(phase: .results, presentation: .empty), 56)
+        XCTAssertEqual(PanelPresentation.contentHeight(phase: .noMatch, presentation: .empty), 109)
+        XCTAssertEqual(PanelPresentation.contentHeight(phase: .databaseUnavailable(reason: "test"), presentation: .empty), 165)
     }
 
-    private func expectedResultsHeight(_ results: [LookupResult]) -> CGFloat {
-        PanelPresentation.searchBarHeight + PanelPresentation.dividerHeight
-            + PanelPresentation.listVerticalPadding + rowsHeight(results)
-            + PanelPresentation.listVerticalPadding
+    func testEveryTranslationHasNonoverlappingMeasuredAnchorAndCopyAction() {
+        let page = LookupPresentation(query: "maintenance", results: [
+            result("maintenance", ["Instandhaltung", "Wartung", "Unterhalt"]),
+            result("maintenance costs", ["Wartungskosten", "Unterhaltskosten"])
+        ])
+        let layout = PanelPresentation.layout(page, width: 640)
+        XCTAssertEqual(layout.targets.map(\.target.id), page.selectableTargets.map(\.id))
+        for (index, item) in layout.targets.enumerated() {
+            XCTAssertTrue(item.frame.contains(item.textFrame))
+            XCTAssertTrue(item.frame.contains(item.copyFrame))
+            XCTAssertLessThanOrEqual(item.textFrame.maxX, item.copyFrame.minX)
+            XCTAssertLessThanOrEqual(item.frame.maxY, layout.height)
+            if index > 0 { XCTAssertGreaterThanOrEqual(item.frame.minY, layout.targets[index - 1].frame.maxY) }
+        }
+        XCTAssertEqual(layout.targets.first?.size, 21)
+        XCTAssertEqual(layout.targets.last?.size, 15)
     }
 
-    // MARK: - Idle / empty states
-
-    func testIdleCollapsesToBareSearchBar() {
-        let height = PanelPresentation.contentHeight(phase: .idle, results: [])
-        XCTAssertEqual(height, PanelPresentation.searchBarHeight, accuracy: 0.001)
+    func testLongTranslationsAndHeadwordsGrowWithoutLineLimit() throws {
+        let long = String(repeating: "Donaudampfschifffahrt ", count: 40)
+        let page = LookupPresentation(query: "word", results: [result("word", [long]), result(long, [long])])
+        let wide = PanelPresentation.layout(page, width: 640)
+        let narrow = PanelPresentation.layout(page, width: 400)
+        XCTAssertGreaterThan(wide.targets[0].textFrame.height, 100)
+        XCTAssertGreaterThan(narrow.height, wide.height)
+        XCTAssertGreaterThan(narrow.targets[0].textFrame.height, wide.targets[0].textFrame.height)
+        let longSource = wide.labels.first { $0.text == long }
+        XCTAssertGreaterThan(try XCTUnwrap(longSource).frame.height, 100)
+        XCTAssertEqual(PanelPresentation.contentHeight(phase: .results, presentation: page), PanelPresentation.maxPanelHeight)
     }
 
-    func testNoMatchIsSearchBarPlusCompactRow() {
-        let height = PanelPresentation.contentHeight(phase: .noMatch, results: [])
-        XCTAssertEqual(height, 109, accuracy: 0.001)
+    func testRelatedColumnsAlignAndMixedDirectionsAreLabeled() {
+        let page = LookupPresentation(query: "no exact", results: [
+            result("short", ["kurz"]), result("a considerably longer phrase", ["eine Phrase"], lang: .german)
+        ])
+        let layout = PanelPresentation.layout(page, width: 640)
+        XCTAssertEqual(layout.targets[0].frame.minX, layout.targets[1].frame.minX)
+        XCTAssertTrue(layout.labels.contains { $0.text == "Matches" })
+        XCTAssertFalse(layout.labels.contains { $0.text == "EXACT MATCH" })
+        XCTAssertTrue(layout.labels.contains { $0.text == "English → German" })
+        XCTAssertTrue(layout.labels.contains { $0.text == "German → English" })
     }
 
-    func testDatabaseUnavailableIsSearchBarPlusMessageBlock() {
-        let height = PanelPresentation.contentHeight(
-            phase: .databaseUnavailable(reason: "test"), results: []
-        )
-        XCTAssertEqual(height, 165, accuracy: 0.001)
+    func testFallbackRemainsMeasurableAndShortPageHeightIncludesFooter() {
+        let page = LookupPresentation(query: "word", results: [result("word", [])])
+        let layout = PanelPresentation.layout(page, width: 640)
+        XCTAssertEqual(layout.targets.count, 1)
+        XCTAssertTrue(layout.targets[0].target.isHeadwordFallback)
+        XCTAssertEqual(PanelPresentation.contentHeight(phase: .results, presentation: page),
+                       56 + 1 + layout.height + 1 + PanelPresentation.footerHeight)
     }
 
-    // MARK: - Results
-
-    func testSingleRowWithOneTranslation() {
-        let results = [result("Haus", translations: ["house"])]
-        XCTAssertEqual(
-            PanelPresentation.contentHeight(phase: .results, results: results),
-            expectedResultsHeight(results),
-            accuracy: 0.001
-        )
-        // Sanity of the row formula itself: 7+7 padding around the taller
-        // column — left 17 (one word line) + 13 (tag) beats right 20.
-        XCTAssertEqual(PanelPresentation.rowHeight(for: results[0]), 44, accuracy: 0.001)
-    }
-
-    func testTranslationColumnDrivesHeightWhenTaller() {
-        // Three 20pt translation lines (60) beat the 30pt left column.
-        XCTAssertEqual(
-            PanelPresentation.rowHeight(headwordLines: 1, translationCount: 3), 74, accuracy: 0.001
-        )
-    }
-
-    func testShortHeadwordTakesOneLine() {
-        XCTAssertEqual(PanelPresentation.headwordLineCount("maintenance"), 1)
-    }
-
-    func testLongHeadwordWrapsToTwoLinesAndNoMore() {
-        XCTAssertEqual(PanelPresentation.headwordLineCount("health maintenance organization"), 2)
-        let veryLong = String(repeating: "Donaudampfschifffahrt ", count: 8)
-        XCTAssertEqual(PanelPresentation.headwordLineCount(veryLong), 2)
-        // Two word lines (34) + tag (13) beat one translation (20).
-        XCTAssertEqual(
-            PanelPresentation.rowHeight(for: result("health maintenance organization",
-                                                    translations: ["Krankenkasse"])),
-            61, accuracy: 0.001
-        )
-    }
-
-    func testGrowsWithRowCountAndTranslationCount() {
-        let few = [result("a", translations: ["x"]), result("b", translations: ["y", "z"])]
-        let more = few + [result("c", translations: ["w"])]
-        XCTAssertEqual(
-            PanelPresentation.contentHeight(phase: .results, results: few),
-            expectedResultsHeight(few),
-            accuracy: 0.001
-        )
-        XCTAssertGreaterThan(
-            PanelPresentation.contentHeight(phase: .results, results: more),
-            PanelPresentation.contentHeight(phase: .results, results: few)
-        )
-    }
-
-    func testHeightCapsAtMaximum() {
-        // Far more rows than fit: the cap, not the raw total, wins.
-        let many = (0..<40).map { result("headword\($0)", translations: ["t1", "t2", "t3"]) }
-        XCTAssertEqual(
-            PanelPresentation.contentHeight(phase: .results, results: many),
-            PanelPresentation.maxPanelHeight,
-            accuracy: 0.001
-        )
-    }
-
-    func testEmptyResultsPageCollapsesToSearchBar() {
-        // Defensive: the store publishes .noMatch for empty pages, but the
-        // math must stay total if that ever changes.
-        let height = PanelPresentation.contentHeight(phase: .results, results: [])
-        XCTAssertEqual(height, PanelPresentation.searchBarHeight, accuracy: 0.001)
+    func testManyTargetsCapPanelButRemainInScrollableDocument() {
+        let page = LookupPresentation(query: "word", results: (0..<50).map { result("word \($0)", ["one", "two", "three"]) })
+        let layout = PanelPresentation.layout(page, width: 640)
+        XCTAssertEqual(layout.targets.count, 150)
+        XCTAssertGreaterThan(layout.height, PanelPresentation.maxPanelHeight)
+        XCTAssertEqual(PanelPresentation.contentHeight(phase: .results, presentation: page), 640)
+        XCTAssertLessThan(layout.targets.last!.frame.maxY, layout.height)
     }
 }

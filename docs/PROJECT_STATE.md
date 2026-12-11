@@ -7,46 +7,38 @@
   WikDict CC-BY-SA SQLite data bundled (~47 MB, both directions).
 
 ## Now
-- **Phase:** released — v1.0.0 notarized DMG built 2026-12-10; all 13 plan tasks complete.
-  <!-- Phase changed: 2026-12-10 -->
-- **Focus:** UI redesign (user, in progress — two-column result rows done) and v1.1 scoping: more language pairs
-  (user interest; spec lists them as a v1 non-goal — needs a pair picker, bundled pairs,
-  Latin-script first). Feature candidates in [TASKS Inbox](TASKS.md#inbox).
+- **Phase:** implementation — answer-first layout awaiting native validation; v1.0.0 remains released.
+  <!-- Phase changed: 2026-12-11 -->
+- **Focus:** validate the implemented answer-first layout; languages/features remain in TASKS Inbox.
 - **Artifact:** `04_Exports/SmallDictionary-1.0.0.dmg` (12.8 MB, Notarized Developer ID,
   stapled, Gatekeeper accepted; notary id `54fbb10e…`).
-- **Next:** user feedback on the new rows → next redesign item; then languages / features for
-  v1.1 → `spec` + `make-plan`.
-- **Blockers:** none. E3 (final icon) open; a clean placeholder ("ä" tile,
-  `scripts/make-icon.swift`) shipped in 1.0.0.
+- **Next:** resolve helper-only global Option-Space permission, finish Atlas visual checks, then
+  fresh-build handoff and user acceptance.
+- **Execution:** [Answer-first plan](../IMPLEMENTATION_PLAN.md#answer-first-tasks), 1/3 tasks;
+  AF-1 complete; AF-2 implemented with 62 focused tests passing, native verification pending;
+  AF-3 blocked on helper summon permission. Native acceptance AF-E1 remains open.
+- **Blockers:** Atlas cannot target a windowless agent for its initial summon; one helper-global
+  hotkey requested, unanswered. No input sent. Historical final-icon E3 remains open.
 - **Repo:** public at https://github.com/Xpycode/SmallDictionary (created 2026-12-10; before that
   the history existed only on the M1 Max).
-- **Current handoff:** [2026-12-11 redesign resume](sessions/2026-12-11.md#resume-2026-12-11-redesign)
+- **Current handoff:** [Answer-first resume](sessions/2026-12-11.md#resume-answer-first)
 
 ## Recent
+- **2026-12-11 (answer-first implementation):** individual selection/copy and grouped native layout
+  implemented; 62 focused tests and Debug build passed. On-screen validation pending helper summon.
+- **2026-12-11 (answer-first planning):** user approved layout 2 and its browser preview; recorded
+  [requirements](specs/answer-first-layout.md) and serial AF-1–AF-3 plan. No app source changes,
+  builds or tests in planning. “Krankenkassa” flagged separately for data review. Existing other-session
+  handoff and release/icon gates preserved.
 - **2026-12-11 (redesign):** 1.0.0 installed in Applications; result rows redesigned (word left,
   bigger translations right); a macOS AutoFill pop-up flashing on first summon switched off.
 - **2026-12-11 (website):** 1.0.0 live on the apps portal — https://apps.lucesumbrarum.com/apps/smalldictionary.html
   (LU-023, free, DMG verified). Screenshots + final icon follow after the redesign; README rewritten.
 - **2026-12-10/11 (release):** trial passed; broken placeholder icon caught and redrawn;
   1.0.0 built, notarized and verified; project put on GitHub (it had never been pushed).
-- **2026-12-08 (wave 6):** Launcher-style restyle per user feedback ("works, but design is
-  lame vs LaunchAway"): flat search bar with glyph + quiet gear, Spotlight-style panel that
-  grows with results, rounded selection/hover fills, hidden scrollbars, arrow-key
-  selection with Return copying the highlighted row's translation. 121/121 tests (15 new,
-  one caught a real resize defect), clean Debug + Release builds. Trial feedback then
-  fixed: oversized gear, Command-A select-all, Command-Comma settings, Command-W close —
-  all self-handled key equivalents (the agent app has no menu bar). Fresh build handed off
-  (old instance quit gracefully, new verified running).
-- **2026-12-08 (wave 5):** Automated verification green: clean Debug + Release builds, 106/106
-  tests, network-API grep 0 matches, binary links no network framework, 20-query latency spot
-  check (exact/prefix ≤ 0.36 ms, substring worst 72 ms). `scripts/release.sh` written
-  (LaunchAway port, no Sparkle); unsigned spctl rejection captured; E2 open — notarytool
-  profile missing on this Mac.
-- **2026-12-08 (user trial):** E1 journey on the Wave-5 build confirmed functional by the
-  user; design feedback spawned wave 6.
 
 ## Detail
 - [Tasks / Backlog](TASKS.md) · [Decisions](decisions.md) · [Session index](sessions/_index.md)
 - [Implementation plan](../IMPLEMENTATION_PLAN.md) · [Spec: Offline word lookup](specs/offline-word-lookup.md)
 
-*Last updated: 2026-12-11 (two-column rows, AutoFill flash fixed).*
+*Last updated: 2026-12-11 (answer-first built; native validation pending).*
