@@ -1,7 +1,7 @@
 # Implementation Plan — Answer-first results
 
 **Selected scope (2026-12-11):** approved layout 2; implementation planning requested.
-**Progress:** 1/3 tasks complete; external acceptance AF-E1 open.
+**Progress:** 3/3 tasks complete; external acceptance AF-E1 open (fresh native build handed off).
 Unchecked tasks are pending unless explicitly marked otherwise. This section owns AF task
 state; the v1 plan and its evidence below remain historical, including its open icon gate.
 
@@ -64,8 +64,8 @@ by compact related results. Preserve offline lookup, ranking, keyboard focus and
 
 ### AF wave 2 — integrated answer-first panel
 
-- [ ] **AF-2: Render the approved layout and wire all interactions.**
-  - State: implemented; automated checks passed; native visual verification pending.
+- [x] **AF-2: Render the approved layout and wire all interactions.**
+  - State: implemented and validated with focused tests, builds and Atlas screenshots/interactions.
   - Depends on: AF-1's accepted presentation/target contract. External gates: none beyond shared
     source ownership; visual placement was approved in the browser preview.
   - Owns: `Views/ResultsList.swift`, `Views/PanelPresentation.swift`, `Views/PanelRootView.swift`,
@@ -91,10 +91,10 @@ by compact related results. Preserve offline lookup, ranking, keyboard focus and
 
 ### AF wave 3 — integrated verification and handoff
 
-- [ ] **AF-3: Verify behavior, visual states and produce a trial artifact.**
-  - State: automated validation complete; blocked on helper-only global summon permission.
-    Atlas cannot target input to the agent app before it has a window. App/PID-targeted attempts
-    were refused with no input sent. One helper-global Option-Space was requested, not performed.
+- [x] **AF-3: Verify behavior, visual states and produce a trial artifact.**
+  - State: validated. User authorized helper-global summon; subsequent actions targeted the exact
+    panel window. Six screenshots preserved in `04_Exports/AnswerFirst/`. Helper cleanup complete;
+    fresh user-desktop artifact launched and path/version verified. User acceptance remains AF-E1.
   - Depends on: AF-2. External gates: Atlas ready and shared helper available for visual evidence.
   - Owns: validation evidence under `04_Exports/AnswerFirst/`, execution log and handoff notes;
     fixes return to their source owner and invalidate only affected checks.
@@ -150,6 +150,7 @@ use a unique result bundle for each test run. Atlas procedure comes from the ins
 | AF-1 started | Fresh-context agent `af1`; serial dependency contract first | User resolved other-session ownership; selected tests use unhosted support framework/private pasteboards | Feature branch created | Implement then validate AF-1 |
 | AF-1 | Agent implementation, coordinator diff review and test run | 56 tests passed, `04_Exports/AnswerFirst/AF1-retry.xcresult`; initial sandbox compiler failure retained in af1-tests.log | Commit grouped with AF-2 integration | AF-2 assigned to fresh-context agent; independent state review in parallel |
 | AF-2 / AF-3 | Fresh-context `af2`, independent `af2_review`, coordinator integration | 62 focused tests passed in AF-final.xcresult; final Debug build succeeded; both independent reviews found no actionable defects. Details: `04_Exports/AnswerFirst/validation.md` | Source checkpoint on feature branch; native acceptance not claimed | Helper-only global summon approval pending; helper app closed and cleanup empty. AF-E1 remains open |
+| AF-2 / AF-3 resumed | Coordinator after user approved helper summon | Atlas verified light/dark, exact/prefix/mixed directions, wrapping, keyboard scrolling, helper clipboard reads, copy feedback and typing focus. Accessibility names fixed and rechecked. Final build passed. | Initial checkpoint 51da95b; follow-up validation commit | 3/3 tasks; AF-E1 user trial pending. Helper cleaned, prior user instance gracefully quit and fresh artifact running |
 
 ---
 

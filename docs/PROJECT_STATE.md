@@ -7,25 +7,22 @@
   WikDict CC-BY-SA SQLite data bundled (~47 MB, both directions).
 
 ## Now
-- **Phase:** implementation — answer-first layout awaiting native validation; v1.0.0 remains released.
+- **Phase:** implementation — answer-first layout awaiting user acceptance; v1.0.0 remains released.
   <!-- Phase changed: 2026-12-11 -->
-- **Focus:** validate the implemented answer-first layout; languages/features remain in TASKS Inbox.
+- **Focus:** user trial of the validated answer-first layout; languages/features remain in TASKS Inbox.
 - **Artifact:** `04_Exports/SmallDictionary-1.0.0.dmg` (12.8 MB, Notarized Developer ID,
   stapled, Gatekeeper accepted; notary id `54fbb10e…`).
-- **Next:** resolve helper-only global Option-Space permission, finish Atlas visual checks, then
-  fresh-build handoff and user acceptance.
-- **Execution:** [Answer-first plan](../IMPLEMENTATION_PLAN.md#answer-first-tasks), 1/3 tasks;
-  AF-1 complete; AF-2 implemented with 62 focused tests passing, native verification pending;
-  AF-3 blocked on helper summon permission. Native acceptance AF-E1 remains open.
-- **Blockers:** Atlas cannot target a windowless agent for its initial summon; one helper-global
-  hotkey requested, unanswered. No input sent. Historical final-icon E3 remains open.
+- **Next:** user tries the fresh running panel and confirms AF-E1; then close/archive the layout plan.
+- **Execution:** [Answer-first plan](../IMPLEMENTATION_PLAN.md#answer-first-tasks), 3/3 tasks;
+  62 focused tests, build and Atlas checks passed. Fresh app handed off. AF-E1 user acceptance open.
+- **Blockers:** no implementation blockers; user acceptance AF-E1 and historical final-icon E3 open.
 - **Repo:** public at https://github.com/Xpycode/SmallDictionary (created 2026-12-10; before that
   the history existed only on the M1 Max).
-- **Current handoff:** [Answer-first resume](sessions/2026-12-11.md#resume-answer-first)
+- **Current handoff:** [Answer-first trial](sessions/2026-12-11.md#resume-answer-first-trial)
 
 ## Recent
 - **2026-12-11 (answer-first implementation):** individual selection/copy and grouped native layout
-  implemented; 62 focused tests and Debug build passed. On-screen validation pending helper summon.
+  verified in Atlas light/dark, copy/focus/scroll checks passed; accessibility names fixed; fresh build running.
 - **2026-12-11 (answer-first planning):** user approved layout 2 and its browser preview; recorded
   [requirements](specs/answer-first-layout.md) and serial AF-1–AF-3 plan. No app source changes,
   builds or tests in planning. “Krankenkassa” flagged separately for data review. Existing other-session
@@ -41,4 +38,4 @@
 - [Tasks / Backlog](TASKS.md) · [Decisions](decisions.md) · [Session index](sessions/_index.md)
 - [Implementation plan](../IMPLEMENTATION_PLAN.md) · [Spec: Offline word lookup](specs/offline-word-lookup.md)
 
-*Last updated: 2026-12-11 (answer-first built; native validation pending).*
+*Last updated: 2026-12-11 (answer-first validated and handed off; user trial pending).*

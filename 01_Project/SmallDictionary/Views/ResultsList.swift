@@ -56,6 +56,7 @@ struct ResultsList: NSViewRepresentable {
             select.text = item.target.isHeadwordFallback ? "\(item.target.text) (headword; no translation)" : item.target.text
             select.size = item.size
             select.state = active ? .on : .off
+            select.title = "Select \(select.text)"
             select.setAccessibilityLabel("Select \(select.text)")
             select.setAccessibilityValue(active ? "Selected" : "Not selected")
             select.toolTip = select.text
@@ -65,6 +66,7 @@ struct ResultsList: NSViewRepresentable {
             copy.text = confirmed ? "Copied" : "Copy"
             copy.size = 12
             copy.ink = .controlAccentColor
+            copy.title = "\(confirmed ? "Copied" : "Copy") \(item.target.text)"
             copy.setAccessibilityLabel("\(confirmed ? "Copied" : "Copy") \(item.target.text)")
             copy.onClick = { viewModel.copyTarget(item.target.id) }
             document.addSubview(copy)

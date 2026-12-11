@@ -1,8 +1,8 @@
 # Tasks
 
 ## Active plan
-[Answer-first layout](../IMPLEMENTATION_PLAN.md#answer-first-tasks) — AF-1 complete, AF-2 implemented;
-AF-3 native verification awaits helper-only summon permission. Plan owns status/evidence;
+[Answer-first layout](../IMPLEMENTATION_PLAN.md#answer-first-tasks) — AF-1–AF-3 complete;
+fresh native build running for user trial. Plan owns status/evidence;
 AF-E1 is native-app acceptance. Approved requirements: [layout spec](specs/answer-first-layout.md).
 The v1 plan/evidence remain below the active section; its final-icon gate E3 stays open.
 

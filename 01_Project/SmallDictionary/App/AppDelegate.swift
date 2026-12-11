@@ -71,6 +71,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // policy for LSUIElement apps.
         NSApp.setActivationPolicy(.accessory)
 
+        #if DEBUG
+        // Per-process visual validation without changing the helper login's
+        // shared appearance preferences or adding a production setting.
+        switch ProcessInfo.processInfo.environment["SMALLDICTIONARY_TEST_APPEARANCE"] {
+        case "dark": NSApp.appearance = NSAppearance(named: .darkAqua)
+        case "light": NSApp.appearance = NSAppearance(named: .aqua)
+        default: break
+        }
+        #endif
+
         // Materialize the panel graph before the first hotkey can fire.
         _ = panelController
 
