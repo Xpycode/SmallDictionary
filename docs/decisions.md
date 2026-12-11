@@ -89,3 +89,21 @@ targets); keep the tag spelled out (doesn't fit the column).
 **Consequences:** multi-translation rows got shorter, but one-translation rows still take two
 short lines because of the tag. Dropping the tag when every result has the same direction would
 make them one line (offered, not decided).
+
+
+## D-0009 — Validate offline synonym and etymology data before UI implementation (2026-12-11)
+**Context:** After accepting the single-row shortcut footer, the user asked about thesaurus and
+etymology support. SmallDictionary must remain fully offline, and language coverage, sense grouping,
+explanation language and extraction quality need evidence before expanding the panel.
+**Decision:** Conduct a bounded combined data-quality trial next: OpenThesaurus for German synonyms,
+Open English WordNet for English synonyms, and Wiktionary extracts via Kaikki/Wiktextract for origins.
+Begin etymology with original explanatory text; preserve separate origins and source uncertainty.
+The user approved this recommendation but explicitly deferred all execution during the log/commit turn.
+**Alternatives:** Immediately implementing Translations/Synonyms/Origins risks building around uneven
+coverage; word-history trees require additional relationship validation. Runtime APIs conflict with
+fully offline lookup. Existing translation data remains unchanged during the trial.
+**Consequences:** First produce a named representative sample, findings on coverage/quality, exact
+snapshot/licence/attribution requirements and measured filtered data size. Source selections remain
+provisional until evaluated. The three-mode UI is a proposal, not an approved detailed layout.
+No thesaurus or etymology feature has been implemented. Source links and pickup scope live in TASKS.
+**Revisit when:** trial findings establish data usefulness and support a concrete UI proposal.

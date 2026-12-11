@@ -73,6 +73,187 @@ final class LookupViewModelTests: XCTestCase {
         await viewModel.searchTask?.value
     }
 
+    func testLookUpSelectedTranslationStartsLookupWithoutCopyAndKeepsReturnOpen() async throws {
+        let board = NSPasteboard.withUniqueName()
+        board.setString("untouched", forType: .string)
+        let (model, sleeper) = try makeViewModel(pasteboard: board)
+        model.query = "haus"
+        await runSearch(on: model, sleeper: sleeper)
+        let word = try XCTUnwrap(model.selectedTarget?.text)
+        XCTAssertTrue(model.lookUpSelectedWord())
+        XCTAssertEqual(model.query, word)
+        XCTAssertNil(model.selectedTarget)
+        XCTAssertFalse(model.lookUpSelectedWord(), "Repeated shortcut must not schedule duplicate work")
+        XCTAssertEqual(model.confirmAction(), .lookupStarted)
+        XCTAssertEqual(board.string(forType: .string), "untouched")
+        await runSearch(on: model, sleeper: sleeper)
+        XCTAssertEqual(model.presentation.query, word)
+        XCTAssertEqual(board.string(forType: .string), "untouched")
+    }
+
+    func testLookUpSelectedWordRejectsRetainedRowsDuringTypingAndEmptySelection() async throws {
+        let (model, sleeper) = try makeViewModel()
+        XCTAssertFalse(model.lookUpSelectedWord())
+        model.query = "haus"
+        await runSearch(on: model, sleeper: sleeper)
+        model.query = "new query"
+        XCTAssertFalse(model.lookUpSelectedWord())
+        XCTAssertEqual(model.query, "new query")
+        await runSearch(on: model, sleeper: sleeper)
+        XCTAssertFalse(model.lookUpSelectedWord())
+    }
+
+    func testLookUpSelectedSuggestionUsesExplicitSelectionWithoutCopy() async throws {
+        let sleeper = ScriptedSleeper()
+        let store = try DictionaryStore(databaseURL: fixtureURL)
+        let page = suggestionPage
+        let board = NSPasteboard.withUniqueName()
+        board.setString("untouched", forType: .string)
+        let model = LookupViewModel(store: store, pasteboard: board,
+            sleep: { try await sleeper.sleepOnce($0) },
+            lookup: { query in query == "hauss" ? page : await store.lookup(query) })
+        model.query = "hauss"
+        await runSearch(on: model, sleeper: sleeper)
+        XCTAssertFalse(model.lookUpSelectedWord())
+        model.moveSelectionDown()
+        XCTAssertTrue(model.lookUpSelectedWord())
+        XCTAssertEqual(model.query, "Haus")
+        XCTAssertEqual(model.confirmAction(), .lookupStarted)
+        XCTAssertEqual(board.string(forType: .string), "untouched")
+        await runSearch(on: model, sleeper: sleeper)
+        XCTAssertEqual(model.phase, .results)
+        XCTAssertEqual(board.string(forType: .string), "untouched")
+    }
+
+    // MARK: - Explicit spelling actions
+
+    private var suggestionPage: LookupPage {
+        LookupPage(results: [], state: .noMatch, suggestions: [
+            SpellingSuggestion(fold: "haus", headword: "Haus", lang: .german),
+            SpellingSuggestion(fold: "house", headword: "house", lang: .english)
+        ])
+    }
+
+    func testSuggestionReturnRequiresSelectionThenLooksUpWithoutCopyOrDismiss() async throws {
+        let sleeper = ScriptedSleeper()
+        let store = try DictionaryStore(databaseURL: fixtureURL)
+        let page = suggestionPage
+        let pasteboard = NSPasteboard.withUniqueName()
+        pasteboard.setString("untouched", forType: .string)
+        let model = LookupViewModel(store: store, pasteboard: pasteboard,
+            sleep: { try await sleeper.sleepOnce($0) },
+            lookup: { query in query == "hauss" ? page : await store.lookup(query) })
+        model.query = "hauss"
+        await runSearch(on: model, sleeper: sleeper)
+        XCTAssertNil(model.selectedSuggestion)
+        XCTAssertNil(model.selectedTarget)
+        XCTAssertEqual(model.confirmAction(), .dismiss)
+        model.moveSelectionDown()
+        XCTAssertEqual(model.selectedSuggestion?.headword, "Haus")
+        model.moveSelectionDown()
+        XCTAssertEqual(model.selectedSuggestion?.headword, "house")
+        model.moveSelectionUp()
+        XCTAssertEqual(model.confirmAction(), .lookupStarted)
+        XCTAssertEqual(model.query, "Haus")
+        XCTAssertTrue(model.suggestions.isEmpty)
+        XCTAssertEqual(model.confirmAction(), .lookupStarted, "Repeated Return while activation is pending keeps open")
+        XCTAssertEqual(pasteboard.string(forType: .string), "untouched")
+        await runSearch(on: model, sleeper: sleeper)
+        XCTAssertEqual(model.phase, .results)
+        XCTAssertEqual(model.confirmAction(), .copiedAndDismiss)
+        XCTAssertEqual(pasteboard.string(forType: .string), model.selectedTarget?.text)
+        await sleeper.waitForRequests(1)
+        model.panelDidHide()
+        sleeper.releaseAll()
+    }
+
+    func testTypingInvalidatesSelectedAndCapturedSuggestionActionsImmediately() async throws {
+        let sleeper = ScriptedSleeper()
+        let page = suggestionPage
+        let model = LookupViewModel(store: try DictionaryStore(databaseURL: fixtureURL),
+            pasteboard: .withUniqueName(), sleep: { try await sleeper.sleepOnce($0) }, lookup: { _ in page })
+        model.query = "hauss"
+        await runSearch(on: model, sleeper: sleeper)
+        let oldGeneration = model.suggestionGeneration
+        model.moveSelectionUp()
+        XCTAssertEqual(model.selectedSuggestion?.headword, "house")
+        model.query = "haussx"
+        XCTAssertTrue(model.suggestions.isEmpty)
+        XCTAssertNil(model.selectedSuggestionID)
+        XCTAssertFalse(model.activateSuggestion("haus", generation: oldGeneration))
+        model.query = "hauss"
+        await runSearch(on: model, sleeper: sleeper)
+        XCTAssertFalse(model.activateSuggestion("haus", generation: oldGeneration), "Repeated query cannot revive old controls")
+        XCTAssertTrue(model.activateSuggestion("house", generation: model.suggestionGeneration))
+        XCTAssertEqual(model.query, "house")
+        XCTAssertEqual(model.confirmAction(), .lookupStarted)
+        model.reset()
+        XCTAssertEqual(model.confirmAction(), .dismiss)
+    }
+
+    func testLateSuggestionCannotReplaceNewerNormalPageOrClearedQuery() async throws {
+        for clear in [false, true] {
+            let sleeper = ScriptedSleeper()
+            let delayed = ScriptedSleeper()
+            let store = try DictionaryStore(databaseURL: fixtureURL)
+            let page = suggestionPage
+            let model = LookupViewModel(store: store, pasteboard: .withUniqueName(),
+                sleep: { try await sleeper.sleepOnce($0) }, lookup: { query in
+                    if query == "hauss" {
+                        try! await delayed.sleepOnce(.zero)
+                        return page
+                    }
+                    return await store.lookup(query)
+                })
+            model.query = "hauss"
+            let old = model.searchTask
+            await sleeper.waitForRequests(1)
+            sleeper.releaseAll()
+            await delayed.waitForRequests(1)
+            if clear { model.reset() } else {
+                model.query = "house"
+                await runSearch(on: model, sleeper: sleeper)
+            }
+            delayed.releaseAll()
+            await old?.value
+            XCTAssertTrue(model.suggestions.isEmpty)
+            XCTAssertEqual(model.phase, clear ? .idle : .results)
+            XCTAssertEqual(model.query, clear ? "" : "house")
+        }
+    }
+
+    func testHiddenSuggestionsFinishAndRetainSelectionForReopen() async throws {
+        let sleeper = ScriptedSleeper()
+        let page = suggestionPage
+        let model = LookupViewModel(store: try DictionaryStore(databaseURL: fixtureURL),
+            pasteboard: .withUniqueName(), sleep: { try await sleeper.sleepOnce($0) }, lookup: { _ in page })
+        model.query = "hauss"
+        model.panelDidHide()
+        await runSearch(on: model, sleeper: sleeper)
+        model.moveSelectionDown()
+        let generation = model.suggestionGeneration
+        model.panelDidHide()
+        XCTAssertEqual(model.query, "hauss")
+        XCTAssertEqual(model.suggestions, page.suggestions)
+        XCTAssertEqual(model.selectedSuggestion?.headword, "Haus")
+        XCTAssertEqual(model.suggestionGeneration, generation)
+        XCTAssertEqual(model.confirmAction(), .lookupStarted)
+        model.reset()
+        XCTAssertTrue(model.suggestions.isEmpty)
+        XCTAssertNil(model.selectedSuggestion)
+    }
+
+    func testCancelledTransportNeverPublishesNoMatchOrSuggestions() async throws {
+        let sleeper = ScriptedSleeper()
+        let page = LookupPage(results: [], state: .noMatch, suggestions: suggestionPage.suggestions, isCancelled: true)
+        let model = LookupViewModel(store: try DictionaryStore(databaseURL: fixtureURL),
+            pasteboard: .withUniqueName(), sleep: { try await sleeper.sleepOnce($0) }, lookup: { _ in page })
+        model.query = "hauss"
+        await runSearch(on: model, sleeper: sleeper)
+        XCTAssertEqual(model.phase, .idle)
+        XCTAssertTrue(model.suggestions.isEmpty)
+    }
+
     // MARK: - Initial & empty-input state
 
     func testInitialStateIsIdleWithNoResults() async throws {
@@ -219,6 +400,177 @@ final class LookupViewModelTests: XCTestCase {
 
         XCTAssertEqual(viewModel.phase, .idle)
         XCTAssertTrue(viewModel.results.isEmpty)
+    }
+
+    // MARK: - Retained search and two-stage Escape
+
+    func testEscapeClearsAcceptedSearchThenRequestsDismissal() async throws {
+        let (viewModel, sleeper) = try makeViewModel()
+        viewModel.query = "haus"
+        await runSearch(on: viewModel, sleeper: sleeper)
+        viewModel.moveSelectionDown()
+        viewModel.confirmSelection()
+
+        XCTAssertEqual(viewModel.handleEscape(), .clearedQuery)
+        XCTAssertEqual(viewModel.query, "")
+        XCTAssertEqual(viewModel.phase, .idle)
+        XCTAssertTrue(viewModel.results.isEmpty)
+        XCTAssertEqual(viewModel.presentation, .empty)
+        XCTAssertNil(viewModel.selectedTargetID)
+        XCTAssertNil(viewModel.lastCopied)
+        XCTAssertNil(viewModel.searchTask)
+        XCTAssertNil(viewModel.confirmationTask)
+        XCTAssertEqual(viewModel.handleEscape(), .dismissPanel)
+        sleeper.releaseAll()
+    }
+
+    func testEscapeTreatsRawWhitespaceAsNonempty() throws {
+        let (viewModel, sleeper) = try makeViewModel()
+        for query in [" ", "  ", "\t", "\n"] {
+            viewModel.query = query
+            XCTAssertEqual(viewModel.handleEscape(), .clearedQuery)
+            XCTAssertEqual(viewModel.query, "")
+            XCTAssertEqual(viewModel.handleEscape(), .dismissPanel)
+        }
+        XCTAssertEqual(sleeper.pendingCount, 0)
+    }
+
+    func testHideRetainsSearchAndSelectionButCancelsCopyFeedback() async throws {
+        let (viewModel, sleeper) = try makeViewModel()
+        viewModel.query = "haus"
+        await runSearch(on: viewModel, sleeper: sleeper)
+        viewModel.moveSelectionDown()
+        let accepted = viewModel.presentation
+        let selected = viewModel.selectedTargetID
+        viewModel.confirmSelection()
+        await sleeper.waitForRequests(1)
+        let confirmation = viewModel.confirmationTask
+
+        viewModel.panelDidHide()
+        XCTAssertEqual(viewModel.query, "haus")
+        XCTAssertEqual(viewModel.phase, .results)
+        XCTAssertEqual(viewModel.presentation, accepted)
+        XCTAssertEqual(viewModel.selectedTargetID, selected)
+        XCTAssertNotNil(viewModel.selectedTarget)
+        XCTAssertNil(viewModel.lastCopied)
+        XCTAssertNil(viewModel.confirmationTask)
+        XCTAssertEqual(confirmation?.isCancelled, true)
+        sleeper.releaseAll()
+        await confirmation?.value
+        XCTAssertNil(viewModel.lastCopied)
+        XCTAssertEqual(viewModel.selectedTargetID, selected)
+    }
+
+    func testHideAllowsPendingCurrentSearchToFinish() async throws {
+        let (viewModel, sleeper) = try makeViewModel()
+        viewModel.query = "haus"
+        let pending = viewModel.searchTask
+        await sleeper.waitForRequests(1)
+        viewModel.panelDidHide()
+        XCTAssertEqual(pending?.isCancelled, false)
+        sleeper.releaseAll()
+        await pending?.value
+        XCTAssertEqual(viewModel.query, "haus")
+        XCTAssertEqual(viewModel.phase, .results)
+        XCTAssertEqual(viewModel.results.map(\.headword), hausHeadwords)
+        XCTAssertNotNil(viewModel.selectedTarget)
+        XCTAssertNil(viewModel.lastCopied)
+    }
+
+    func testEscapeCancelsPendingDebounceWithoutPublishing() async throws {
+        let (viewModel, sleeper) = try makeViewModel()
+        viewModel.query = "haus"
+        let pending = viewModel.searchTask
+        await sleeper.waitForRequests(1)
+        XCTAssertEqual(viewModel.handleEscape(), .clearedQuery)
+        XCTAssertEqual(pending?.isCancelled, true)
+        sleeper.releaseAll()
+        await pending?.value
+        XCTAssertEqual(viewModel.query, "")
+        XCTAssertEqual(viewModel.phase, .idle)
+        XCTAssertEqual(viewModel.presentation, .empty)
+        XCTAssertNil(viewModel.selectedTarget)
+    }
+
+    func testEscapeRejectsDeterministicallyLateInFlightResult() async throws {
+        let debounce = ScriptedSleeper()
+        let inFlight = ScriptedSleeper()
+        let store = try DictionaryStore(databaseURL: fixtureURL)
+        let viewModel = LookupViewModel(
+            store: store,
+            pasteboard: .withUniqueName(),
+            sleep: { try await debounce.sleepOnce($0) },
+            lookup: { query in
+                let page = await store.lookup(query)
+                // Hold a real completed page at the lookup boundary, even
+                // after cancellation, to prove the publish guard wins.
+                try! await inFlight.sleepOnce(.zero)
+                return page
+            }
+        )
+        viewModel.query = "haus"
+        let pending = viewModel.searchTask
+        await debounce.waitForRequests(1)
+        debounce.releaseAll()
+        await inFlight.waitForRequests(1)
+        viewModel.panelDidHide()
+        XCTAssertEqual(pending?.isCancelled, false)
+        XCTAssertEqual(viewModel.handleEscape(), .clearedQuery)
+        inFlight.releaseAll()
+        await pending?.value
+        XCTAssertEqual(viewModel.query, "")
+        XCTAssertEqual(viewModel.phase, .idle)
+        XCTAssertEqual(viewModel.presentation, .empty)
+        XCTAssertNil(viewModel.selectedTargetID)
+        XCTAssertNil(viewModel.lastCopied)
+    }
+
+    func testHiddenOlderInFlightPageCannotReplaceNewerQuery() async throws {
+        let debounce = ScriptedSleeper()
+        let inFlight = ScriptedSleeper()
+        let store = try DictionaryStore(databaseURL: fixtureURL)
+        let viewModel = LookupViewModel(
+            store: store,
+            pasteboard: .withUniqueName(),
+            sleep: { try await debounce.sleepOnce($0) },
+            lookup: { query in
+                let page = await store.lookup(query)
+                if query == "haus" { try! await inFlight.sleepOnce(.zero) }
+                return page
+            }
+        )
+        viewModel.query = "haus"
+        let stale = viewModel.searchTask
+        await debounce.waitForRequests(1)
+        debounce.releaseAll()
+        await inFlight.waitForRequests(1)
+        viewModel.panelDidHide()
+        viewModel.query = "house"
+        await runSearch(on: viewModel, sleeper: debounce)
+        inFlight.releaseAll()
+        await stale?.value
+        XCTAssertEqual(viewModel.query, "house")
+        XCTAssertEqual(viewModel.presentation.query, "house")
+        XCTAssertEqual(viewModel.results.map(\.headword), houseHeadwords)
+        XCTAssertNotNil(viewModel.selectedTarget)
+    }
+
+    func testFieldEditorConsumesEscapeAfterExactlyOneStateDecision() throws {
+        let (viewModel, _) = try makeViewModel()
+        let coordinator = SearchField.Coordinator(viewModel: viewModel)
+        var decisions: [LookupViewModel.EscapeAction] = []
+        coordinator.onEscape = { decisions.append(viewModel.handleEscape()) }
+        let field = NSTextField()
+        let editor = NSTextView()
+        viewModel.query = " "
+
+        XCTAssertTrue(coordinator.control(field, textView: editor,
+                                          doCommandBy: #selector(NSResponder.cancelOperation(_:))))
+        XCTAssertEqual(decisions, [.clearedQuery])
+        XCTAssertEqual(viewModel.query, "")
+        XCTAssertTrue(coordinator.control(field, textView: editor,
+                                          doCommandBy: #selector(NSResponder.cancelOperation(_:))))
+        XCTAssertEqual(decisions, [.clearedQuery, .dismissPanel])
     }
 
     // MARK: - No-match & database-unavailable states
@@ -385,7 +737,7 @@ final class LookupViewModelTests: XCTestCase {
         )
         let expected = selected.translations[1]
 
-        viewModel.confirmSelection()
+        XCTAssertTrue(viewModel.confirmSelection())
 
         XCTAssertEqual(pasteboard.string(forType: .string), expected)
         XCTAssertEqual(
@@ -398,7 +750,7 @@ final class LookupViewModelTests: XCTestCase {
         let pasteboard = NSPasteboard.withUniqueName()
         let (viewModel, _) = try makeViewModel(pasteboard: pasteboard)
 
-        viewModel.confirmSelection()
+        XCTAssertFalse(viewModel.confirmSelection())
 
         XCTAssertNil(pasteboard.string(forType: .string))
         XCTAssertNil(viewModel.lastCopied)

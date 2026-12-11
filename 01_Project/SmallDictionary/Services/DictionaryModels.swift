@@ -55,6 +55,14 @@ enum LookupState: Sendable, Equatable {
     case databaseUnavailable(reason: String)
 }
 
+/// An explicit lookup action, never a translation/copy target.
+struct SpellingSuggestion: Sendable, Equatable, Identifiable {
+    let fold: String
+    let headword: String
+    let lang: DictionaryLanguage
+    var id: String { fold }
+}
+
 // MARK: - LookupPage
 
 /// The full answer to one lookup: the result list (already tier-ordered, score-
@@ -65,6 +73,19 @@ struct LookupPage: Sendable, Equatable {
     /// ordered by `maxScore` descending. Empty unless `state == .results`.
     let results: [LookupResult]
     let state: LookupState
+    let suggestions: [SpellingSuggestion]
+    /// Cancelled pages are transport outcomes only; consumers must not publish them.
+    let isCancelled: Bool
+
+    init(results: [LookupResult], state: LookupState,
+         suggestions: [SpellingSuggestion] = [], isCancelled: Bool = false) {
+        self.results = results
+        self.state = state
+        self.suggestions = suggestions
+        self.isCancelled = isCancelled
+    }
+
+    static let cancelled = LookupPage(results: [], state: .noMatch, isCancelled: true)
 
     /// A successful, non-empty page.
     static func loaded(_ results: [LookupResult]) -> LookupPage {

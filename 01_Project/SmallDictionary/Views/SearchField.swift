@@ -10,11 +10,16 @@ final class PanelSearchField: NSTextField {
 
     /// Command-Comma action (opens Settings); owned by the representable.
     var onSettingsCommand: (() -> Void)?
+    var onLookupSelectedCommand: (() -> Void)?
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
         guard modifiers == .command else {
             return super.performKeyEquivalent(with: event)
+        }
+        if event.keyCode == 36 || event.keyCode == 76 {
+            onLookupSelectedCommand?()
+            return true
         }
         switch event.charactersIgnoringModifiers?.lowercased() {
         case "a":
@@ -36,8 +41,8 @@ final class PanelSearchField: NSTextField {
 /// Focused text entry for the lookup panel: an NSTextField wrapped in
 /// NSViewRepresentable (house rule: interactive text controls are AppKit
 /// views). Typing feeds `viewModel.query` live through the field delegate —
-/// no Return needed. Escape is deliberately NOT intercepted here so the
-/// panel can handle it at the window level.
+/// no Return needed. Escape is consumed by the field editor delegate and
+/// routed to the same decision as the root view fallback.
 ///
 /// Launcher styling (wave 6): the field is flat — no bezel, no background, no
 /// focus ring — so it reads as one large query line like LaunchAway/Spotlight,
@@ -58,6 +63,7 @@ struct SearchField: NSViewRepresentable {
     var onConfirm: () -> Void = {}
     /// Command-Comma: opens Settings (same action as the gear).
     var onOpenSettings: () -> Void = {}
+    var onEscape: () -> Void = {}
 
     // MARK: - NSViewRepresentable
 
@@ -68,6 +74,8 @@ struct SearchField: NSViewRepresentable {
     func makeNSView(context: Context) -> NSTextField {
         let field = PanelSearchField()
         field.onSettingsCommand = { [onOpenSettings] in onOpenSettings() }
+        field.onLookupSelectedCommand = { [weak viewModel] in viewModel?.lookUpSelectedWord() }
+        field.toolTip = "Return: confirm selection. Command-Return: look up the selected word."
         field.placeholderString = "Look up a word…"
         // Flat launcher look: no bezel, no fill, no focus ring — the panel's
         // own surface is the field's background.
@@ -88,7 +96,9 @@ struct SearchField: NSViewRepresentable {
         context.coordinator.onMoveUp = onMoveUp
         context.coordinator.onMoveDown = onMoveDown
         context.coordinator.onConfirm = onConfirm
+        context.coordinator.onEscape = onEscape
         (field as? PanelSearchField)?.onSettingsCommand = { [onOpenSettings] in onOpenSettings() }
+        (field as? PanelSearchField)?.onLookupSelectedCommand = { [weak viewModel] in viewModel?.lookUpSelectedWord() }
         sync(query: viewModel.query, into: field)
         keepFieldFocused(field)
     }
@@ -112,8 +122,8 @@ struct SearchField: NSViewRepresentable {
 
     /// A lookup panel lives on its search field: if focus drifted somewhere
     /// else in the panel, hand it back. Active editing sessions and windows
-    /// without a first responder on this field are left alone; when reset()
-    /// triggers a SwiftUI update on a re-summon, this also restores focus.
+    /// already editing this field are left alone. Summon also restores focus
+    /// explicitly, since retaining state need not trigger a SwiftUI update.
     private func keepFieldFocused(_ field: NSTextField) {
         guard let window = field.window else { return }
         if field.currentEditor() == nil && window.firstResponder !== field {
@@ -132,6 +142,7 @@ struct SearchField: NSViewRepresentable {
         var onMoveUp: (() -> Void)?
         var onMoveDown: (() -> Void)?
         var onConfirm: (() -> Void)?
+        var onEscape: (() -> Void)?
 
         init(viewModel: LookupViewModel?) {
             self.viewModel = viewModel
@@ -145,14 +156,17 @@ struct SearchField: NSViewRepresentable {
 
         /// Single-line field editors send arrow/Return keys here as no-op
         /// command selectors. Forwarded to the results navigation; anything
-        /// else returns false so normal editing behavior (caret, Escape via
-        /// cancelOperation → window chain) is untouched.
+        /// else returns false so normal editing behavior is untouched. Escape
+        /// returns true: it must not bubble to the root and run twice.
         func control(
             _ control: NSControl,
             textView: NSTextView,
             doCommandBy commandSelector: Selector
         ) -> Bool {
             switch commandSelector {
+            case #selector(NSResponder.cancelOperation(_:)):
+                onEscape?()
+                return true
             case #selector(NSResponder.moveDown(_:)):
                 onMoveDown?()
                 return true
@@ -160,7 +174,11 @@ struct SearchField: NSViewRepresentable {
                 onMoveUp?()
                 return true
             case #selector(NSResponder.insertNewline(_:)):
-                onConfirm?()
+                if NSApp.currentEvent?.modifierFlags.intersection([.command, .option, .control, .shift]) == .command {
+                    viewModel?.lookUpSelectedWord()
+                } else {
+                    onConfirm?()
+                }
                 return true
             case #selector(NSResponder.selectAll(_:)):
                 // Belt-and-braces with PanelSearchField.performKeyEquivalent:

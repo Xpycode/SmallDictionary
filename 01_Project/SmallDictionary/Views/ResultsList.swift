@@ -20,7 +20,6 @@ struct ResultsList: NSViewRepresentable {
     func updateNSView(_ scroll: ResultScrollView, context: Context) {
         // Reading observable state here registers updates for selection and feedback.
         let selected = viewModel.selectedTargetID
-        let copied = viewModel.lastCopied
         let presentation = viewModel.presentation
         let geometry = PanelPresentation.layout(presentation, width: width)
         guard let document = scroll.documentView as? ResultDocument else { return }
@@ -48,7 +47,6 @@ struct ResultsList: NSViewRepresentable {
         }
         for item in geometry.targets {
             let active = item.target.id == selected
-            let confirmed = copied == LookupViewModel.CopyTarget(resultID: item.target.id.resultID, translationIndex: item.target.id.translationIndex)
             let background = ResultSelection(frame: item.frame)
             background.selected = active
             document.addSubview(background)
@@ -62,14 +60,7 @@ struct ResultsList: NSViewRepresentable {
             select.toolTip = select.text
             select.onClick = { viewModel.selectTarget(item.target.id) }
             document.addSubview(select)
-            let copy = ResultAction(frame: item.copyFrame)
-            copy.text = confirmed ? "Copied" : "Copy"
-            copy.size = 12
-            copy.ink = .controlAccentColor
-            copy.title = "\(confirmed ? "Copied" : "Copy") \(item.target.text)"
-            copy.setAccessibilityLabel("\(confirmed ? "Copied" : "Copy") \(item.target.text)")
-            copy.onClick = { viewModel.copyTarget(item.target.id) }
-            document.addSubview(copy)
+
         }
         if pageChanged {
             scroll.contentView.scroll(to: .zero)

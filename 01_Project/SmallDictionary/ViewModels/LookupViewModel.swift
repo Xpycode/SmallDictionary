@@ -45,6 +45,11 @@ final class LookupViewModel {
 
     private(set) var presentation: LookupPresentation = .empty
     private(set) var selectedTargetID: LookupPresentation.TargetID?
+    private(set) var suggestions: [SpellingSuggestion] = []
+    private(set) var selectedSuggestionID: String?
+    private(set) var suggestionGeneration: UInt64 = 0
+    private var selectionLookupPending = false
+
 
     /// Which item was copied last, for inline "Copied" feedback. Clears itself
     /// after `copyConfirmationInterval`.
@@ -68,7 +73,7 @@ final class LookupViewModel {
         category: "LookupViewModel"
     )
 
-    private let store: DictionaryStore
+    private let lookup: @Sendable (String) async -> LookupPage
     private let pasteboard: NSPasteboard
     private let debounceInterval: Duration
     private let sleep: @Sendable (_ duration: Duration) async throws -> Void
@@ -82,15 +87,18 @@ final class LookupViewModel {
     ///     pasteboard; tests MUST pass a private pasteboard so they never
     ///     touch the user's real clipboard.
     ///   - debounceInterval: Keystroke quiet time before a lookup fires.
+    ///   - lookup: Optional lookup dependency for deterministic in-flight tests.
+    ///     Production always uses the supplied dictionary store.
     ///   - sleep: Cancellable suspension used for the debounce and the
     ///     "Copied" fade-out. Injected by tests; defaults to `Task.sleep`.
     init(
         store: DictionaryStore,
         pasteboard: NSPasteboard = .general,
         debounceInterval: Duration = LookupViewModel.defaultDebounceInterval,
-        sleep: @escaping @Sendable (_ duration: Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+        sleep: @escaping @Sendable (_ duration: Duration) async throws -> Void = { try await Task.sleep(for: $0) },
+        lookup: (@Sendable (String) async -> LookupPage)? = nil
     ) {
-        self.store = store
+        self.lookup = lookup ?? { await store.lookup($0) }
         self.pasteboard = pasteboard
         self.debounceInterval = debounceInterval
         self.sleep = sleep
@@ -114,6 +122,18 @@ final class LookupViewModel {
         searchTask?.cancel()
         searchTask = nil
         clearCopyFeedback()
+        selectionLookupPending = false
+        suggestionGeneration &+= 1
+        suggestions = []
+        selectedSuggestionID = nil
+        // Suggestion actions belong to their query, never to the debounce interval.
+        // Ordinary results retain the existing display during debounce.
+        if phase == .noMatch {
+            results = []
+            presentation = .empty
+            selectedTargetID = nil
+            phase = .idle
+        }
 
         guard !trimmedQuery.isEmpty else {
             results = []
@@ -124,6 +144,7 @@ final class LookupViewModel {
         }
 
         let searchedQuery = query
+        let generation = suggestionGeneration
         searchTask = Task { [weak self] in
             guard let self, !Task.isCancelled else { return }
             do {
@@ -135,18 +156,23 @@ final class LookupViewModel {
                 return
             }
             guard !Task.isCancelled else { return }
-            let page = await self.store.lookup(searchedQuery)
+            let page = await self.lookup(searchedQuery)
             // Stale page: a newer keystroke cancelled this task while the
             // lookup was in flight and owns the display now. This check and
             // the apply below are one synchronous main-actor section, so no
             // new keystroke can slip in between them.
             guard !Task.isCancelled else { return }
+            guard !page.isCancelled, self.query == searchedQuery,
+                  self.suggestionGeneration == generation else { return }
             self.apply(page, query: searchedQuery)
         }
     }
 
     private func apply(_ page: LookupPage, query: String) {
+        selectionLookupPending = false
         clearCopyFeedback()
+        suggestions = page.state == .noMatch && page.results.isEmpty ? page.suggestions : []
+        selectedSuggestionID = nil
         results = page.results
         presentation = LookupPresentation(query: query, results: page.results)
         selectedTargetID = presentation.selectableTargets.first?.id
@@ -187,23 +213,88 @@ final class LookupViewModel {
     func moveSelectionUp() { moveSelection(by: -1) }
 
     private func moveSelection(by offset: Int) {
+        if phase == .noMatch, !suggestions.isEmpty {
+            let index: Int
+            if let current = suggestions.firstIndex(where: { $0.id == selectedSuggestionID }) {
+                index = min(max(current + offset, 0), suggestions.count - 1)
+            } else {
+                index = offset > 0 ? 0 : suggestions.count - 1
+            }
+            selectedSuggestionID = suggestions[index].id
+            return
+        }
         let targets = presentation.selectableTargets
         guard phase == .results, !targets.isEmpty else { return }
         let current = targets.firstIndex { $0.id == selectedTargetID } ?? 0
         selectedTargetID = targets[min(max(current + offset, 0), targets.count - 1)].id
     }
 
-    func confirmSelection() {
-        guard let selectedTarget else { return }
-        copyTarget(selectedTarget.id)
+    var selectedSuggestion: SpellingSuggestion? {
+        guard phase == .noMatch else { return nil }
+        return suggestions.first { $0.id == selectedSuggestionID }
+    }
+
+    enum ConfirmationOutcome: Equatable {
+        case lookupStarted
+        case copiedAndDismiss
+        case dismiss
+        case copyFailed
+    }
+
+    /// The single Return decision consumed by AppDelegate and deterministic tests.
+    func confirmAction() -> ConfirmationOutcome {
+        if selectionLookupPending { return .lookupStarted }
+        if let suggestion = selectedSuggestion {
+            return activateSuggestion(suggestion.id, generation: suggestionGeneration) ? .lookupStarted : .dismiss
+        }
+        guard selectedTarget != nil else { return .dismiss }
+        return confirmSelection() ? .copiedAndDismiss : .copyFailed
+    }
+
+    /// Command-Return follows the selected visible word without copying or closing.
+    @discardableResult
+    func lookUpSelectedWord() -> Bool {
+        guard !selectionLookupPending else { return false }
+        if let suggestion = selectedSuggestion {
+            return activateSuggestion(suggestion.id, generation: suggestionGeneration)
+        }
+        // Retained translation rows may still be visible during a new query's debounce.
+        guard presentation.query == query, let target = selectedTarget,
+              !target.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              target.text != query else { return false }
+        query = target.text
+        results = []
+        presentation = .empty
+        selectedTargetID = nil
+        phase = .idle
+        selectionLookupPending = true
+        return true
+    }
+
+    /// Captured generation rejects old native controls, including a repeated query.
+    @discardableResult
+    func activateSuggestion(_ id: String, generation: UInt64) -> Bool {
+        guard generation == suggestionGeneration, phase == .noMatch,
+              let suggestion = suggestions.first(where: { $0.id == id }),
+              suggestion.headword != query else { return false }
+        query = suggestion.headword
+        selectionLookupPending = true
+        return true
+    }
+
+    @discardableResult
+    func confirmSelection() -> Bool {
+        guard let selectedTarget else { return false }
+        return copyTarget(selectedTarget.id)
     }
 
     /// Copy and highlight always identify the same target. Reject stale controls.
-    func copyTarget(_ id: LookupPresentation.TargetID) {
+    @discardableResult
+    func copyTarget(_ id: LookupPresentation.TargetID) -> Bool {
         guard phase == .results,
-              let target = presentation.selectableTargets.first(where: { $0.id == id }) else { return }
+              let target = presentation.selectableTargets.first(where: { $0.id == id }) else { return false }
         selectedTargetID = id
-        copy(text: target.text, target: CopyTarget(resultID: id.resultID, translationIndex: id.translationIndex))
+        return copy(text: target.text, target: CopyTarget(resultID: id.resultID, translationIndex: id.translationIndex))
     }
 
     /// Copies a single translation of a result and shows "Copied" feedback.
@@ -215,13 +306,14 @@ final class LookupViewModel {
         copyTarget(LookupPresentation.TargetID(resultID: result.id, translationIndex: index))
     }
 
-    private func copy(text: String, target: CopyTarget) {
+    @discardableResult
+    private func copy(text: String, target: CopyTarget) -> Bool {
         clearCopyFeedback()
         pasteboard.clearContents()
         guard pasteboard.setString(text, forType: .string) else {
             lastCopied = nil
             Self.logger.error("Could not write to the pasteboard.")
-            return
+            return false
         }
         lastCopied = target
 
@@ -240,6 +332,7 @@ final class LookupViewModel {
             guard !Task.isCancelled else { return }
             self.lastCopied = nil
         }
+        return true
     }
 
     private func clearCopyFeedback() {
@@ -248,11 +341,32 @@ final class LookupViewModel {
         lastCopied = nil
     }
 
+    // MARK: - Panel lifecycle
+
+    /// All hide routes retain the search in memory. An outstanding current
+    /// lookup may still finish; only the transient copy confirmation expires.
+    func panelDidHide() {
+        clearCopyFeedback()
+    }
+
+    enum EscapeAction: Equatable {
+        case clearedQuery
+        case dismissPanel
+    }
+
+    /// Shared decision for AppKit's field editor and SwiftUI's fallback.
+    /// Inspect raw input: whitespace still takes one Escape to clear.
+    @discardableResult
+    func handleEscape() -> EscapeAction {
+        guard !query.isEmpty else { return .dismissPanel }
+        reset()
+        return .clearedQuery
+    }
+
     // MARK: - Reset
 
-    /// Clears everything: query, results, copy feedback and any pending
-    /// search or confirmation task. Wave 4 calls this when the panel is
-    /// re-summoned (e.g. from `LookupPanelController.onDismiss`).
+    /// Clears query, results, copy feedback and pending work. Used by the
+    /// first Escape, never by ordinary hide/show cycles.
     func reset() {
         // Cancel first so a pending search can never race the clears below.
         searchTask?.cancel()
@@ -261,6 +375,10 @@ final class LookupViewModel {
         confirmationTask = nil
         lastCopied = nil
         selectedTargetID = nil
+        suggestions = []
+        selectedSuggestionID = nil
+        selectionLookupPending = false
+        suggestionGeneration &+= 1
         presentation = .empty
         results = []
         phase = .idle

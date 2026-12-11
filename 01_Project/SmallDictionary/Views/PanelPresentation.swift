@@ -11,6 +11,12 @@ enum PanelPresentation {
     static let unavailableHeight: CGFloat = 96
     static let maxPanelHeight: CGFloat = 640
     static let footerHeight: CGFloat = 44
+    static let suggestionHeadingHeight: CGFloat = 28
+    static let suggestionRowHeight: CGFloat = 36
+
+    static func suggestionHeight(count: Int) -> CGFloat {
+        suggestionHeadingHeight + CGFloat(count) * suggestionRowHeight + listVerticalPadding
+    }
 
     struct Label {
         let text: String
@@ -22,7 +28,6 @@ enum PanelPresentation {
         let target: LookupPresentation.Target
         let frame: CGRect
         let textFrame: CGRect
-        let copyFrame: CGRect
         let size: CGFloat
     }
     struct Layout {
@@ -63,13 +68,13 @@ enum PanelPresentation {
             y += h
         }
         func target(_ target: LookupPresentation.Target, x: CGFloat, width: CGFloat, size: CGFloat) {
-            let textWidth = max(1, width - 84)
+            let textWidth = max(1, width - 24)
             let text = target.isHeadwordFallback ? "\(target.text) (headword; no translation)" : target.text
             let h = max(size == 21 ? 46 : 34, textHeight(text, width: textWidth, size: size) + 16)
             let frame = CGRect(x: x, y: y, width: width, height: h)
             layout.targets.append(TargetFrame(target: target, frame: frame,
                 textFrame: CGRect(x: x + 12, y: y + 8, width: textWidth, height: h - 16),
-                copyFrame: CGRect(x: x + width - 64, y: y + 12, width: 60, height: 20), size: size))
+                size: size))
             y += h
         }
         for entry in presentation.exactEntries {
@@ -112,10 +117,13 @@ enum PanelPresentation {
         return layout
     }
 
-    static func contentHeight(phase: LookupViewModel.Phase, presentation: LookupPresentation, width: CGFloat = panelWidth) -> CGFloat {
+    static func contentHeight(phase: LookupViewModel.Phase, presentation: LookupPresentation, width: CGFloat = panelWidth, suggestionCount: Int = 0, footerHeight: CGFloat = PanelPresentation.footerHeight) -> CGFloat {
         switch phase {
         case .idle: return searchBarHeight
-        case .noMatch: return searchBarHeight + dividerHeight + 2 * listVerticalPadding + noMatchRowHeight
+        case .noMatch:
+            let base = searchBarHeight + dividerHeight + 2 * listVerticalPadding + noMatchRowHeight
+            return min(maxPanelHeight, base + (suggestionCount > 0
+                ? suggestionHeight(count: suggestionCount) + dividerHeight + footerHeight : 0))
         case .databaseUnavailable: return searchBarHeight + dividerHeight + 2 * listVerticalPadding + unavailableHeight
         case .results:
             guard !presentation.selectableTargets.isEmpty else { return searchBarHeight }

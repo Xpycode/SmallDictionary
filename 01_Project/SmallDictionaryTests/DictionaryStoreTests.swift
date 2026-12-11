@@ -297,6 +297,30 @@ final class DictionaryStoreTests: XCTestCase {
         }
     }
 
+    func testSuggestionPayloadDefaultsEmptyForExistingCallers() {
+        let page = LookupPage(results: [], state: .noMatch)
+        XCTAssertTrue(page.suggestions.isEmpty)
+        XCTAssertFalse(page.isCancelled)
+    }
+
+    func testAlreadyCancelledLookupIsExplicitAndNeverSuggests() async throws {
+        let store = DictionaryStore(databaseURL: try fixtureURL)
+        let resume = DispatchSemaphore(value: 0)
+        let waitForResume: @Sendable () -> Void = { _ = resume.wait(timeout: .now() + 5) }
+        let task = Task.detached {
+            waitForResume()
+            return await store.lookup("hause")
+        }
+        task.cancel()
+        resume.signal()
+        let page = await task.value
+        XCTAssertTrue(page.isCancelled)
+        XCTAssertTrue(page.results.isEmpty)
+        XCTAssertTrue(page.suggestions.isEmpty)
+        let next = await store.lookup("haus")
+        XCTAssertEqual(next.state, .results)
+    }
+
     // MARK: - Cancellation & concurrency safety
 
     func testConcurrentLookupsReturnConsistentResults() async throws {

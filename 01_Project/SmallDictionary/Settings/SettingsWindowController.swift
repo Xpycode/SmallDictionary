@@ -67,8 +67,15 @@ final class SettingsWindowController: NSObject {
         let window = self.window ?? makeWindow()
         self.window = window
 
-        NSApp.activate()
+        if window.isMiniaturized { window.deminiaturize(nil) }
         window.makeKeyAndOrderFront(nil)
+        // Explicit user request: make Settings visible even while the system
+        // is still processing activation of this normally inactive agent app.
+        window.orderFrontRegardless()
+        // This is an explicit Settings command from a nonactivating panel.
+        // Plain activate() can leave an accessory app inactive behind the
+        // previous foreground app. Request the user-selected focus directly.
+        NSApp.activate(ignoringOtherApps: true)
     }
 
     /// Hide the settings window without destroying it. Idempotent: hiding
@@ -94,6 +101,8 @@ final class SettingsWindowController: NSObject {
             defer: false
         )
         window.title = "SmallDictionary Settings"
+        // Reopening Settings should follow the Space where it was requested.
+        window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
         // AppKit must not release the NSWindow on close (LaunchAway pattern):
         // the stored reference would dangle. Closing merely orders the window
         // out, so a later `show()` reuses the same instance and its SwiftUI

@@ -8,7 +8,7 @@ import os
 //   HotKeyService ──toggle──▶ LookupPanelController ──hosts──▶ PanelRootView
 //        ▲                          │ onDismiss                 (SearchField /
 //        │ rebind                    ▼                          ResultsList /
-//   AppSettings.onHotKeyChange   viewModel.reset()             EmptyStateView)
+//   AppSettings.onHotKeyChange   viewModel.panelDidHide()      EmptyStateView)
 //        ▲
 //   SettingsWindowController (recorder writes AppSettings.shared directly)
 //
@@ -27,7 +27,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: - Runtime graph
 
-    /// Search state shared by the panel views; reset on every panel dismiss.
+    /// Search state shared by the panel views for this process lifetime.
     private lazy var viewModel = LookupViewModel(store: DictionaryStore())
 
     /// The single settings window (created on first show()).
@@ -44,21 +44,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let heightRelay = PanelHeightRelay()
         let controller = LookupPanelController(content: PanelRootView(
             viewModel: viewModel,
-            onEscape: { [weak self] in self?.panelController.dismiss() },
+            onConfirm: { [weak self] in
+                guard let self else { return }
+                switch self.viewModel.confirmAction() {
+                case .copiedAndDismiss, .dismiss:
+                    self.panelController.dismiss()
+                case .lookupStarted, .copyFailed:
+                    break
+                }
+            },
+            onEscape: { [weak self] in
+                guard let self else { return }
+                if self.viewModel.handleEscape() == .dismissPanel {
+                    self.panelController.dismiss()
+                }
+            },
             onOpenSettings: { [weak self] in
                 // The settings window takes key focus (its recorder needs a
                 // key window), so the lookup panel gets out of the way.
-                self?.settingsWindowController.show()
+                // Release the nonactivating panel's key focus before handing
+                // activation to the ordinary Settings window.
                 self?.panelController.dismiss()
+                self?.settingsWindowController.show()
             },
             onHeightChange: { heightRelay.send($0) }
         ))
         heightRelay.attach { [weak controller] height in
             controller?.setContentHeight(height)
         }
-        // Click-away, Escape and toggle-hide all funnel through here — reset
-        // content so the next summon starts fresh.
-        controller.onDismiss = { [weak viewModel] in viewModel?.reset() }
+        // Every hide route retains search and clears only transient feedback.
+        controller.onDismiss = { [weak viewModel] in viewModel?.panelDidHide() }
         return controller
     }()
 

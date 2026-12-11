@@ -15,6 +15,7 @@ import SQLite3
 private final class SQLiteDatabase: @unchecked Sendable {
 
     struct Row: Sendable {
+        let fold: String
         let lang: String
         let headword: String
         let transList: String
@@ -46,7 +47,7 @@ private final class SQLiteDatabase: @unchecked Sendable {
     /// surface as a `.failure` reason — never as a crash.
     static func openReadOnly(at url: URL) -> Result<SQLiteDatabase, OpenFailure> {
         var handle: OpaquePointer?
-        let rc = sqlite3_open_v2(url.path, &handle, SQLITE_OPEN_READONLY, nil)
+        let rc = sqlite3_open_v2(url.path, &handle, SQLITE_OPEN_READONLY | SQLITE_OPEN_FULLMUTEX, nil)
         if rc != SQLITE_OK {
             let message = handle.map { String(cString: sqlite3_errmsg($0)) } ?? "sqlite error \(rc)"
             if let handle { sqlite3_close_v2(handle) }
@@ -85,7 +86,8 @@ private final class SQLiteDatabase: @unchecked Sendable {
 
     /// Runs a SELECT and collects all rows. The caller binds text parameters
     /// via `bind`; every statement is prepared fresh and finalized here.
-    func rows(sql: String, bind: (OpaquePointer) -> Void) throws -> [Row] {
+    func rows(sql: String, work: LookupWork? = nil, bind: (OpaquePointer) -> Void) throws -> [Row] {
+        try work?.check()
         var statement: OpaquePointer?
         guard sqlite3_prepare_v2(handle, sql, -1, &statement, nil) == SQLITE_OK, let statement else {
             throw QueryError(
@@ -99,6 +101,7 @@ private final class SQLiteDatabase: @unchecked Sendable {
 
         var collected: [Row] = []
         while true {
+            try work?.check()
             let rc = sqlite3_step(statement)
             if rc == SQLITE_ROW {
                 collected.append(Self.row(from: statement))
@@ -112,6 +115,24 @@ private final class SQLiteDatabase: @unchecked Sendable {
             }
         }
         return collected
+    }
+
+    /// The handler is installed and removed on the same actor turn. SQLite
+    /// invokes it synchronously; its unretained context outlives every statement.
+    func withProgress<T>(
+        _ work: LookupWork,
+        isolation: isolated (any Actor)? = #isolation,
+        body: () throws -> T
+    ) rethrows -> T {
+        let context = Unmanaged.passUnretained(work).toOpaque()
+        sqlite3_progress_handler(handle, 100, { context in
+            guard let context else { return 0 }
+            let work = Unmanaged<LookupWork>.fromOpaque(context).takeUnretainedValue()
+            do { try work.check(.sqliteProgress); return 0 }
+            catch { return 1 }
+        }, context)
+        defer { sqlite3_progress_handler(handle, 0, nil, nil) }
+        return try body()
     }
 
     /// Binds `text` to parameter `index` (1-based) as a transient SQLite TEXT value.
@@ -128,6 +149,7 @@ private final class SQLiteDatabase: @unchecked Sendable {
             sqlite3_column_type(statement, index) == SQLITE_NULL ? nil : sqlite3_column_double(statement, index)
         }
         return Row(
+            fold: sqlite3_column_count(statement) > 5 ? text(5) : "",
             lang: text(0),
             headword: text(1),
             transList: text(2),
@@ -214,6 +236,7 @@ actor DictionaryStore {
     }
 
     private let backend: Backend
+    private let suggestionConfiguration: SuggestionWorkConfiguration
     private let resultLimit: Int
     private let substringFallbackThreshold: Int
 
@@ -235,9 +258,11 @@ actor DictionaryStore {
     public init(
         databaseURL: URL,
         resultLimit: Int = DictionaryStore.defaultResultLimit,
-        substringFallbackThreshold: Int = DictionaryStore.defaultSubstringFallbackThreshold
+        substringFallbackThreshold: Int = DictionaryStore.defaultSubstringFallbackThreshold,
+        suggestionConfiguration: SuggestionWorkConfiguration = .init()
     ) {
         self.backend = Self.makeBackend(at: databaseURL)
+        self.suggestionConfiguration = suggestionConfiguration
         self.resultLimit = max(1, resultLimit)
         self.substringFallbackThreshold = max(0, substringFallbackThreshold)
     }
@@ -253,7 +278,8 @@ actor DictionaryStore {
     ///   actors do not support convenience initializers.
     public init(
         resultLimit: Int = DictionaryStore.defaultResultLimit,
-        substringFallbackThreshold: Int = DictionaryStore.defaultSubstringFallbackThreshold
+        substringFallbackThreshold: Int = DictionaryStore.defaultSubstringFallbackThreshold,
+        suggestionConfiguration: SuggestionWorkConfiguration = .init()
     ) {
         if let url = Bundle.main.url(
             forResource: Self.bundledDatabaseName, withExtension: "sqlite3"
@@ -264,6 +290,7 @@ actor DictionaryStore {
                 reason: "Dictionary.sqlite3 was not found in the main bundle."
             )
         }
+        self.suggestionConfiguration = suggestionConfiguration
         self.resultLimit = max(1, resultLimit)
         self.substringFallbackThreshold = max(0, substringFallbackThreshold)
     }
@@ -289,8 +316,9 @@ actor DictionaryStore {
     ///
     /// Cancellation-safe: all mutable state lives inside this actor, the SQLite
     /// connection is used only from it, and cooperative cancellation is
-    /// checked between tiers — a cancelled lookup just returns early.
+    /// checked between tiers and inside SQLite — cancellation returns a transport-only page.
     func lookup(_ query: String) async -> LookupPage {
+        guard !Task.isCancelled else { return .cancelled }
         let database: SQLiteDatabase
         switch backend {
         case .ready(let db):
@@ -302,72 +330,116 @@ actor DictionaryStore {
         let variants = Fold.queryVariants(for: query.trimmingCharacters(in: .whitespacesAndNewlines))
         guard !variants.isEmpty else { return .noMatch }
 
-        var results: [LookupResult] = []
-        var seen: Set<SeenKey> = []
+        let work = LookupWork(configuration: suggestionConfiguration)
+        return database.withProgress(work) {
+            var failure: String?
+            var results: [LookupResult] = []
+            var seen: Set<SeenKey> = []
 
-        func append(_ rows: [SQLiteDatabase.Row]) {
-            for row in rows where results.count < resultLimit {
-                let key = SeenKey(lang: row.lang, headword: row.headword)
-                guard !seen.contains(key) else { continue }
-                guard let lang = DictionaryLanguage(rawValue: row.lang) else {
-                    Self.logger.error("Skipping row with unknown lang '\(row.lang)' for headword '\(row.headword)'.")
-                    continue
+            func append(_ rows: [SQLiteDatabase.Row]) {
+                for row in rows where results.count < resultLimit {
+                    let key = SeenKey(lang: row.lang, headword: row.headword)
+                    guard !seen.contains(key) else { continue }
+                    guard let lang = DictionaryLanguage(rawValue: row.lang) else {
+                        Self.logger.error("Skipping row with unknown lang '\(row.lang)' for headword '\(row.headword)'.")
+                        continue
+                    }
+                    seen.insert(key)
+                    results.append(LookupResult(
+                        lang: lang,
+                        headword: row.headword,
+                        translations: TransListParser.parse(row.transList),
+                        maxScore: row.maxScore,
+                        relImportance: row.relImportance
+                    ))
                 }
-                seen.insert(key)
-                results.append(LookupResult(
-                    lang: lang,
-                    headword: row.headword,
-                    translations: TransListParser.parse(row.transList),
-                    maxScore: row.maxScore,
-                    relImportance: row.relImportance
-                ))
             }
-        }
 
-        func run(_ sql: String, _ bind: (OpaquePointer) -> Void) {
-            do {
-                append(try database.rows(sql: sql, bind: bind))
-            } catch {
-                // One tier failing must not sink the page: log with context
-                // and let the other tiers answer.
-                Self.logger.error("Lookup tier failed for '\(query)': \(String(describing: error))")
+            func run(_ sql: String, _ bind: (OpaquePointer) -> Void) {
+                do {
+                    append(try database.rows(sql: sql, work: work, bind: bind))
+                } catch {
+                    failure = String(describing: error)
+                    Self.logger.error("Lookup tier failed for '\(query)': \(String(describing: error))")
+                }
             }
-        }
 
-        // Tier 1 — exact, both variants. Cheap, index-served.
-        // (A later tier's SQL LIMIT must budget for rows earlier tiers already
-        // claimed — dedup drops them — so LIMIT = rows still wanted + seen.)
-        for variant in variants where !Task.isCancelled {
-            let tierLimit = Int32(resultLimit - results.count + seen.count)
-            run(Self.exactSQL) { statement in
-                SQLiteDatabase.bindText(variant, at: 1, to: statement)
-                sqlite3_bind_int(statement, 2, tierLimit)
-            }
-        }
-
-        // Tier 2 — prefix range, both variants.
-        if results.count < resultLimit && !Task.isCancelled {
-            for variant in variants where results.count < resultLimit && !Task.isCancelled {
+            // Tier 1 — exact, both variants. Cheap, index-served.
+            // (A later tier's SQL LIMIT must budget for rows earlier tiers already
+            // claimed — dedup drops them — so LIMIT = rows still wanted + seen.)
+            for variant in variants where !Task.isCancelled {
                 let tierLimit = Int32(resultLimit - results.count + seen.count)
-                run(Self.prefixSQL) { statement in
+                run(Self.exactSQL) { statement in
                     SQLiteDatabase.bindText(variant, at: 1, to: statement)
                     sqlite3_bind_int(statement, 2, tierLimit)
                 }
             }
-        }
 
-        // Tier 3 — substring, only when the cheap tiers found too little.
-        if results.count < substringFallbackThreshold && !Task.isCancelled {
-            for variant in variants where results.count < resultLimit && !Task.isCancelled {
-                let tierLimit = Int32(resultLimit - results.count + seen.count)
-                run(Self.substringSQL) { statement in
-                    SQLiteDatabase.bindText(Self.likePattern(variant), at: 1, to: statement)
-                    sqlite3_bind_int(statement, 2, tierLimit)
+            // Tier 2 — prefix range, both variants.
+            if results.count < resultLimit && !Task.isCancelled {
+                for variant in variants where results.count < resultLimit && !Task.isCancelled {
+                    let tierLimit = Int32(resultLimit - results.count + seen.count)
+                    run(Self.prefixSQL) { statement in
+                        SQLiteDatabase.bindText(variant, at: 1, to: statement)
+                        sqlite3_bind_int(statement, 2, tierLimit)
+                    }
                 }
             }
-        }
 
-        return results.isEmpty ? .noMatch : .loaded(results)
+            // Tier 3 — substring, only when the cheap tiers found too little.
+            if results.count < substringFallbackThreshold && !Task.isCancelled {
+                for variant in variants where results.count < resultLimit && !Task.isCancelled {
+                    let tierLimit = Int32(resultLimit - results.count + seen.count)
+                    run(Self.substringSQL) { statement in
+                        SQLiteDatabase.bindText(Self.likePattern(variant), at: 1, to: statement)
+                        sqlite3_bind_int(statement, 2, tierLimit)
+                    }
+                }
+            }
+
+            guard !Task.isCancelled else { return .cancelled }
+            if !results.isEmpty { return .loaded(results) }
+            if let failure { return .databaseUnavailable(reason: failure) }
+            do {
+                work.beginSuggestions()
+                let keys = try SpellingSuggestions.candidates(variants: variants, work: work)
+                let orderedKeys = keys.keys.sorted()
+                var matches: [SpellingSuggestions.Match] = []
+                for offset in stride(from: 0, to: orderedKeys.count, by: 400) {
+                    try work.check(.batch)
+                    let batch = Array(orderedKeys[offset..<min(offset + 400, orderedKeys.count)])
+                    let placeholders = Array(repeating: "?", count: batch.count).joined(separator: ",")
+                    let rows = try database.rows(sql: """
+                        SELECT lang, written_rep, trans_list, max_score, rel_importance, fold
+                        FROM lookup INDEXED BY idx_lookup_fold WHERE fold IN (\(placeholders))
+                        """, work: work) { statement in
+                        for (index, key) in batch.enumerated() {
+                            SQLiteDatabase.bindText(key, at: Int32(index + 1), to: statement)
+                        }
+                    }
+                    for row in rows {
+                        try work.check()
+                        guard let priority = keys[row.fold],
+                              let language = DictionaryLanguage(rawValue: row.lang),
+                              (3...33).contains(row.fold.utf8.count),
+                              row.fold.utf8.allSatisfy({ (97...122).contains($0) }) else { continue }
+                        matches.append(.init(suggestion: .init(fold: row.fold, headword: row.headword, lang: language),
+                                             priority: priority, maxScore: row.maxScore, relImportance: row.relImportance))
+                    }
+                }
+                let suggestions = try SpellingSuggestions.ranked(matches, work: work)
+                try work.check()
+                return LookupPage(results: [], state: .noMatch, suggestions: suggestions)
+            } catch {
+                // SQLITE_INTERRUPT must be interpreted using this request's own
+                // cancellation/deadline state, never mistaken for a database failure.
+                do { try work.check() }
+                catch LookupWork.Stop.cancelled { return .cancelled }
+                catch { Self.logger.debug("Spelling suggestion deadline expired."); return .noMatch }
+                Self.logger.error("Spelling suggestion lookup failed: \(String(describing: error))")
+                return .databaseUnavailable(reason: String(describing: error))
+            }
+        }
     }
 
     // MARK: - Helpers

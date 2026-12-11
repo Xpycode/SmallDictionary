@@ -15,7 +15,19 @@ final class PanelPresentationTests: XCTestCase {
         XCTAssertEqual(PanelPresentation.contentHeight(phase: .databaseUnavailable(reason: "test"), presentation: .empty), 165)
     }
 
-    func testEveryTranslationHasNonoverlappingMeasuredAnchorAndCopyAction() {
+    func testSuggestionsAddOnlyTheirRowsAndFooterToNoMatch() {
+        let base = PanelPresentation.contentHeight(phase: .noMatch, presentation: .empty)
+        for count in 1...3 {
+            let height = PanelPresentation.contentHeight(phase: .noMatch, presentation: .empty,
+                width: 240, suggestionCount: count)
+            XCTAssertEqual(height, base + PanelPresentation.suggestionHeight(count: count)
+                + PanelPresentation.dividerHeight + PanelPresentation.footerHeight)
+            XCTAssertLessThan(height, PanelPresentation.maxPanelHeight)
+        }
+        XCTAssertEqual(PanelPresentation.contentHeight(phase: .idle, presentation: .empty, suggestionCount: 3), 56)
+    }
+
+    func testEveryTranslationHasNonoverlappingFullWidthMeasuredAnchor() {
         let page = LookupPresentation(query: "maintenance", results: [
             result("maintenance", ["Instandhaltung", "Wartung", "Unterhalt"]),
             result("maintenance costs", ["Wartungskosten", "Unterhaltskosten"])
@@ -24,8 +36,7 @@ final class PanelPresentationTests: XCTestCase {
         XCTAssertEqual(layout.targets.map(\.target.id), page.selectableTargets.map(\.id))
         for (index, item) in layout.targets.enumerated() {
             XCTAssertTrue(item.frame.contains(item.textFrame))
-            XCTAssertTrue(item.frame.contains(item.copyFrame))
-            XCTAssertLessThanOrEqual(item.textFrame.maxX, item.copyFrame.minX)
+            XCTAssertEqual(item.textFrame.width, item.frame.width - 24)
             XCTAssertLessThanOrEqual(item.frame.maxY, layout.height)
             if index > 0 { XCTAssertGreaterThanOrEqual(item.frame.minY, layout.targets[index - 1].frame.maxY) }
         }

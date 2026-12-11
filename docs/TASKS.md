@@ -1,10 +1,79 @@
 # Tasks
 
 ## Active plan
-[Answer-first layout](../IMPLEMENTATION_PLAN.md#answer-first-tasks) — AF-1–AF-3 complete;
-fresh native build running for user trial. Plan owns status/evidence;
-AF-E1 is native-app acceptance. Approved requirements: [layout spec](specs/answer-first-layout.md).
-The v1 plan/evidence remain below the active section; its final-icon gate E3 stays open.
+[Offline typo suggestions](../IMPLEMENTATION_PLAN.md#typo-tasks) — 3/3 technical tasks complete.
+TS-3 performance/native validation passed; TS-E1 user trial gates product acceptance.
+[Spelling design](specs/offline-typo-suggestions.md) behavior/placement approved (UF-E2).
+Prior UI follow-up: 5/5 validated and accepted; UF-E1/AF-E1 complete. Historical E3 final icon open.
+
+## Next pickup — offline synonyms and etymology data trial
+
+User approved a combined data-quality trial on 2026-12-11, then explicitly requested logging only
+for now. No downloads, prototype, data conversion or feature implementation started.
+
+- Evaluate **OpenThesaurus** for German synonyms and **Open English WordNet** for English synonyms.
+  Preserve meaning groups; evaluate opposites only where the source explicitly supplies them.
+- Evaluate **Wiktionary via Kaikki/Wiktextract** for English/German etymology. Begin with the source's
+  readable explanation, keep separate origins and uncertainty, and defer word-history trees.
+- Sample everyday English and German words, including ambiguous words, compounds, inflected forms,
+  missing entries and uncertain origins. Report usefulness, coverage on the named sample, extraction
+  defects, source attribution/licence requirements and measured size of a filtered offline database.
+- Distinguish the language of the word from the language of its explanation. English Wiktionary can
+  explain German words in English; assess German-edition extraction before promising German explanations.
+- Preserve fully offline runtime. Any downloads/conversion belong to development/build time, and
+  source datasets remain gitignored. No change to the existing translation database for the trial.
+- Return a concrete source recommendation and sample results before designing or implementing the UI.
+  **Translations / Synonyms / Origins** is the proposed direction, not a finalized control layout.
+
+Sources checked during discussion:
+- https://www.openthesaurus.de/about/download — German synonym data, CC BY-SA 4.0 or LGPL.
+- https://en-word.net/ and https://github.com/globalwordnet/english-wordnet — English synsets, CC BY 4.0.
+- https://kaikki.org/ and https://kaikki.org/dewiktionary/rawdata.html — downloadable Wiktionary extracts.
+- https://github.com/tatuylonen/wiktextract#etymologies — readable etymology extraction fields.
+- https://kaikki.org/dewiktionary/index.html — inherited Wiktionary licensing; verify exact snapshot notices.
+
+See [trial handoff](sessions/2026-12-11.md#resume-synonyms-and-origins-data-trial).
+
+## Centered shortcut footer — implemented and validated
+
+Selected translations now show one centered horizontal row: **Return** Copy **selected word**
+and close; **Command-Return** Look up **selected word**. Suggestions retain Return alone.
+Written key names, keyboard actions and no-selection behavior are preserved. Footer height follows
+wrapped content (bounded); horizontal scrolling keeps the single row readable on unusually narrow screens. Debug build, 7 headless geometry
+tests and Atlas checks passed, including a 280-point dark long-word fixture and production lookup/copy.
+Fresh artifact and evidence: `04_Exports/CenteredFooter/SingleRow/`. User accepted the single-row footer (“wonderful”);
+Settings multi-Space recheck and TS-E1 remain separate. See the latest session handoff below.
+
+## Latest feedback (2026-12-11)
+
+User approved Command-Return to look up the selected translation or suggestion, keeping the panel
+open without copying. Implemented and validated with 50 headless tests and Atlas; ordinary Return
+retains its existing action. This is separate from the deferred auto-paste proposal below.
+
+User says the previous changes work. UF-5 now supersedes copy icons with icon-free selection,
+Return copy-and-close, dismissal on app switching, and a bold translation in the footer.
+Command-Return pasting was discussed and explicitly deferred: keep copy-and-close for now.
+User passed the final native trial. No typo feature or auto-paste implementation.
+
+## Next-session UI follow-up (2026-12-11 user feedback)
+
+User called the native answer-first layout “better”; requested logging only now and continuation
+next session. These four items are mapped to UF-1 (icons/keycap), UF-2 (spelling investigation), and UF-3
+(retained search/Escape), with UF-4 verification. These follow-ups have their own status/evidence in the selected plan, separate from the AF count.
+
+- Replace visible Copy text with a copy icon; retain accessible action names, discoverable tooltip
+  and clear copied confirmation. Apply to exact and related translations.
+- Consider offline misspelling support: `maintenancee` currently gives no matches; expected intended
+  word is `maintenance`. Decide a bounded suggestion/fallback behavior, ranking and latency before
+  implementation; do not silently alter the query. Promotes the earlier typo-fallback candidate.
+- Remember the last query/results when closing and reopening the panel. Proposed Escape behavior:
+  nonempty search → first Escape clears it while keeping panel open/focused; empty search → next
+  Escape closes. Record as requested direction; persistence across app restart and retention of
+  selection/scroll position were not specified. Avoid confusing this with a searchable history list.
+- Center the bottom Return action hint; use a subtle slightly darker rectangular keycap behind
+  Return. Keep the written key name; do not mimic the distinctive physical Enter-key outline.
+
+Next pickup: [Synonyms and origins data trial](sessions/2026-12-11.md#resume-synonyms-and-origins-data-trial).
 
 ## Backlog (superseded by plan tasks)
 All v1 backlog items from the spec are now plan tasks (2.1 data pipeline, 2.2 hotkey,
@@ -12,8 +81,31 @@ All v1 backlog items from the spec are now plan tasks (2.1 data pipeline, 2.2 ho
 4.2 placeholder icon, 5.1 verification, 5.2 release pipeline).
 
 ## Inbox
+- Preferences follow-up (2026-12-11, user requested **log only for later**):
+  - Command-Comma clarification: Settings opened behind other windows and stayed inactive.
+    Targeted correction implemented after user report: dismiss panel before showing/activating Settings,
+    move Settings to active Space. Atlas reproduced inactive state and verified active/front fix;
+    exact user Spaces scenario awaits recheck. Remaining Preferences features stay deferred.
+  - Show the installed dictionary/language pair and its source in Preferences.
+  - Offer user-selected interface language: English or German initially. This changes app UI
+    language, independently of dictionary lookup direction; no localization work started.
+  - Explore optional user-downloaded dictionaries. Current source is WikDict's Wiktionary-derived
+    `sqlite/2/de-en.sqlite3` and `sqlite/2/en-de.sqlite3`, merged at build time. Data is CC BY-SA 4.0.
+    User prefers browser-guided downloads via a direct link, then easy local import (drag-and-drop
+    or file chooser). Preserve no in-app network calls and offline lookup. Direct links may break:
+    provide a provider download-page fallback and clear manual-import guidance. Plan supported formats,
+    language-pair validation and attribution/share-alike. Implementation remains deferred.
+    Related to the existing additional-language-pairs item below; not part of TS-1–TS-3.
+  - Settings organization: user raised tabs/categories as these features grow. Proposed categories
+    for later review: General (interface language/hotkey), Dictionaries (installed packs, browser
+    download links/import), Results (enabled target languages/order), About (version/attribution).
+    Exact navigation and placement are not yet approved or implemented.
 - Data quality: investigate “health maintenance organization” → “Krankenkassa” (user flagged
   2026-12-11). Verify source/sense/regional usage before proposing a correction; separate from AF layout tasks.
+- Multilingual results (2026-12-11, log only for later): optionally show translations in more
+  than one target language together, with Preferences for enabled result languages and their
+  display/priority order. Separate from interface language. Requires appropriate installed
+  dictionaries; exact grouping, ranking and selection/copy behavior need later design. No work started.
 - More language pairs for v1.1 (user interest, 2026-12-10; spec lists them as a v1 non-goal):
   WikDict has de/en ↔ 25 more languages, ~10–25 MB per pair. Needs an active-pair picker,
   bundled pairs (downloads would break zero-network), Latin-script first; Cyrillic/Greek need
@@ -22,8 +114,9 @@ All v1 backlog items from the spec are now plan tasks (2.1 data pipeline, 2.2 ho
   user picks before any wave): selection-lookup hotkey (look up the selected word in the
   frontmost app — top pick, needs Accessibility permission), lookup history in the idle
   bar, per-sense translations from the bundled WikDict `translation` table;
-  second tier: favorites with CSV export, App Intents/Shortcuts action, one-edit typo
-  fallback ("did you mean"), VoiceOver accessibility pass.
+  second tier: favorites with CSV export, App Intents/Shortcuts action, VoiceOver accessibility pass.
+  Command-Return paste to the previous app deferred by user on 2026-12-11; keep copy-and-close.
+  One-edit typo fallback ("did you mean") promoted to the next-session follow-up above.
 - MousePlus integration (2026-12-11): user tried having MousePlus start/trigger the installed
   1.0.0. It didn't work, and MousePlus apparently can't register Option-Space (the D-0005
   default). Rethink on either side: e.g. a URL scheme / `open -a` entry point or App Intent to

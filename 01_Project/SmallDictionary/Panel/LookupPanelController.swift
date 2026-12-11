@@ -65,7 +65,7 @@ final class PanelHeightRelay {
 /// remains the sole authority on the panel's frame (see the
 /// `sizingOptions = []` note in `init`).
 @MainActor
-final class LookupPanelController: NSObject {
+final class LookupPanelController: NSObject, NSWindowDelegate {
 
     // MARK: - Constants
 
@@ -79,6 +79,8 @@ final class LookupPanelController: NSObject {
     // MARK: - Storage
 
     private let panel: LookupPanel
+    private let workspaceNotifications = NSWorkspace.shared.notificationCenter
+    private var isDismissing = false
 
     /// Current content-driven panel height. Starts at the bare idle bar.
     private var contentHeight: CGFloat = PanelPresentation.searchBarHeight
@@ -97,9 +99,9 @@ final class LookupPanelController: NSObject {
     static private(set) var installedClickAwayMonitors = 0
 
     /// Invoked on every dismiss (click-away, Escape, toggle-hide — whatever path
-    /// got here first). The owner uses this to reset content state for the next
-    /// summon. Lives here so the click-away path — which dismisses internally and
-    /// never reaches the owner — is covered too.
+    /// got here first). The owner clears transient feedback while retaining
+    /// the current search for the next summon. Lives here so the click-away
+    /// path, which dismisses internally, is covered too.
     var onDismiss: (() -> Void)?
 
     // MARK: - Init
@@ -124,6 +126,9 @@ final class LookupPanelController: NSObject {
         panel.contentView = hostingView
 
         super.init()
+        panel.delegate = self
+        workspaceNotifications.addObserver(self, selector: #selector(frontmostApplicationChanged(_:)),
+            name: NSWorkspace.didActivateApplicationNotification, object: nil)
     }
 
     /// Builds default content (`PanelRootView()` with an isolated view model).
@@ -158,6 +163,7 @@ final class LookupPanelController: NSObject {
     func summon() {
         place(panelFrame(), display: false)
         panel.makeKeyAndOrderFront(nil)
+        restoreSearchFocus(in: panel.contentView)
         installClickAwayMonitor()
     }
 
@@ -165,7 +171,9 @@ final class LookupPanelController: NSObject {
     /// second `dismiss()` while already hidden does nothing (and does not fire
     /// `onDismiss` again).
     func dismiss() {
-        guard panel.isVisible else { return }
+        guard panel.isVisible, !isDismissing else { return }
+        isDismissing = true
+        defer { isDismissing = false }
         removeClickAwayMonitor()
         panel.orderOut(nil)
         onDismiss?()
@@ -194,6 +202,29 @@ final class LookupPanelController: NSObject {
         panel.setFrame(newFrame, display: true)
     }
 
+    /// Retained state may produce no SwiftUI update on summon. Restore the
+    /// native editor explicitly without rewriting text or changing selection.
+    private func restoreSearchFocus(in view: NSView?) {
+        guard let view else { return }
+        if let field = view as? PanelSearchField {
+            if field.currentEditor() == nil { panel.makeFirstResponder(field) }
+            return
+        }
+        for child in view.subviews { restoreSearchFocus(in: child) }
+    }
+
+    func windowDidResignKey(_ notification: Notification) {
+        dismiss()
+    }
+
+    @objc private func frontmostApplicationChanged(_ notification: Notification) {
+        guard let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+              app.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return }
+        // Nonactivating panels leave the previous app active, so application
+        // deactivation alone is insufficient for Command-Tab dismissal.
+        dismiss()
+    }
+
     // MARK: - Teardown
 
     /// Safety net so a controller deallocated while its panel is out never
@@ -207,6 +238,7 @@ final class LookupPanelController: NSObject {
     /// stored property is fine, so the token is detached as Sendable and the
     /// removal hops to the main actor.
     deinit {
+        workspaceNotifications.removeObserver(self)
         guard let monitor = clickAwayMonitor else { return }
         let token = MonitorToken(raw: monitor)
         Task { @MainActor in

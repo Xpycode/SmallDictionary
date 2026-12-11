@@ -11,7 +11,8 @@ import SwiftUI
 /// offered space rather than propose its own size — it only *reports* the
 /// height its content wants.
 ///
-/// Keyboard: Escape dismisses via `.onKeyPress` at this level; arrows and
+/// Keyboard: Escape uses the field delegate, with `.onKeyPress` as a
+/// handled fallback here. Both route to the same owner decision. Arrows and
 /// Return are captured in the search field's editor (`doCommandBy:`) and
 /// routed to the view model's selection actions.
 ///
@@ -20,6 +21,7 @@ import SwiftUI
 struct PanelRootView: View {
 
     let viewModel: LookupViewModel
+    let onConfirm: () -> Void
     let onEscape: () -> Void
     let onOpenSettings: () -> Void
     /// Reports the content's desired panel height (Spotlight-style resizing).
@@ -27,11 +29,13 @@ struct PanelRootView: View {
 
     init(
         viewModel: LookupViewModel = LookupViewModel(store: DictionaryStore()),
+        onConfirm: @escaping () -> Void = {},
         onEscape: @escaping () -> Void = {},
         onOpenSettings: @escaping () -> Void = {},
         onHeightChange: @escaping (CGFloat) -> Void = { _ in }
     ) {
         self.viewModel = viewModel
+        self.onConfirm = onConfirm
         self.onEscape = onEscape
         self.onOpenSettings = onOpenSettings
         self.onHeightChange = onHeightChange
@@ -42,11 +46,16 @@ struct PanelRootView: View {
 
     @Environment(\.colorScheme) private var colorScheme
     @State private var contentWidth: CGFloat = PanelPresentation.panelWidth
+    @State private var measuredFooterHeight: CGFloat = PanelPresentation.footerHeight
+
+    private var footerHeight: CGFloat {
+        min(120, max(PanelPresentation.footerHeight, measuredFooterHeight))
+    }
 
     /// Height the content currently wants — pure, derived from view-model
     /// state, so it changes exactly when the panel should resize.
     private var contentHeight: CGFloat {
-        PanelPresentation.contentHeight(phase: viewModel.phase, presentation: viewModel.presentation, width: contentWidth)
+        PanelPresentation.contentHeight(phase: viewModel.phase, presentation: viewModel.presentation, width: contentWidth, suggestionCount: viewModel.suggestions.count, footerHeight: footerHeight)
     }
 
     var body: some View {
@@ -83,21 +92,55 @@ struct PanelRootView: View {
 
                     if viewModel.phase == .results {
                         ResultsList(viewModel: viewModel, width: contentWidth)
+                    } else {
+                        EmptyStateView(viewModel: viewModel)
+                            .frame(height: viewModel.phase == .noMatch
+                                ? PanelPresentation.noMatchRowHeight + 2 * PanelPresentation.listVerticalPadding : nil)
+                        if !viewModel.suggestions.isEmpty {
+                            SuggestionList(viewModel: viewModel, width: contentWidth)
+                        }
+                    }
+                    if viewModel.phase == .results || !viewModel.suggestions.isEmpty {
                         Rectangle()
                             .fill(Color(nsColor: .separatorColor).opacity(0.5))
                             .frame(height: PanelPresentation.dividerHeight)
-                        ScrollView {
-                            Text(footerText)
+                        ScrollView([.horizontal, .vertical]) {
+                            HStack(alignment: .firstTextBaseline, spacing: 18) {
+                                HStack(alignment: .firstTextBaseline, spacing: 7) {
+                                    if viewModel.selectedTarget != nil || viewModel.selectedSuggestion != nil {
+                                        shortcutKeycap("Return")
+                                    }
+                                    footerText
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                                if viewModel.selectedSuggestion == nil,
+                                   viewModel.suggestions.isEmpty,
+                                   let target = viewModel.selectedTarget {
+                                    HStack(alignment: .firstTextBaseline, spacing: 7) {
+                                        shortcutKeycap("Command-Return")
+                                        (Text("Look up ") + Text(target.text).bold())
+                                            .fixedSize(horizontal: false, vertical: true)
+                                    }
+                                }
+                            }
+                                .multilineTextAlignment(.center)
                                 .font(.system(size: 11))
                                 .foregroundStyle(.secondary)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .fixedSize(horizontal: false, vertical: true)
+                                // Keep both hints in one row even on unusually narrow screens.
+                                // Horizontal scrolling preserves readable text below this width.
+                                .frame(width: max(540, contentWidth - 52))
+                                .frame(minHeight: 24)
                                 .padding(.horizontal, 26)
-                                .padding(.vertical, 12)
+                                .padding(.vertical, 10)
+                                .onGeometryChange(for: CGFloat.self) { geometry in
+                                    geometry.size.height
+                                } action: { height in
+                                    measuredFooterHeight = height
+                                }
+                                .accessibilityElement(children: .ignore)
+                                .accessibilityLabel(footerAccessibilityLabel)
                         }
-                        .frame(height: PanelPresentation.footerHeight)
-                    } else {
-                        EmptyStateView(viewModel: viewModel)
+                        .frame(height: footerHeight)
                     }
                 }
             }
@@ -130,11 +173,32 @@ struct PanelRootView: View {
         .onChange(of: contentHeight) { _, height in onHeightChange(height) }
     }
 
-    private var footerText: String {
-        guard let target = viewModel.selectedTarget else { return "Select a translation to copy" }
-        let copied = viewModel.lastCopied == LookupViewModel.CopyTarget(
-            resultID: target.id.resultID, translationIndex: target.id.translationIndex)
-        return "Return · Copy \(target.text)" + (copied ? " — Copied" : "")
+    private func shortcutKeycap(_ title: String) -> some View {
+        Text(title)
+            .fontWeight(.medium)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 3)
+            .background {
+                RoundedRectangle(cornerRadius: 3)
+                    .fill(Color.black.opacity(colorScheme == .dark ? 0.22 : 0.07))
+            }
+            .fixedSize()
+    }
+
+    private var footerText: Text {
+        if let suggestion = viewModel.selectedSuggestion {
+            return Text("Look up ") + Text(suggestion.headword).bold()
+        }
+        if !viewModel.suggestions.isEmpty { return Text("Use arrow keys to select a suggestion") }
+        guard let target = viewModel.selectedTarget else { return Text("Close panel") }
+        return Text("Copy ") + Text(target.text).bold() + Text(" and close")
+    }
+
+    private var footerAccessibilityLabel: String {
+        if let suggestion = viewModel.selectedSuggestion { return "Return: Look up \(suggestion.headword)" }
+        if !viewModel.suggestions.isEmpty { return "Use arrow keys to select a suggestion" }
+        guard let target = viewModel.selectedTarget else { return "Return: Close panel" }
+        return "Return: Copy \(target.text) and close. Command-Return: Look up \(target.text)"
     }
 
     // MARK: - Search row
@@ -153,8 +217,9 @@ struct PanelRootView: View {
                 viewModel: viewModel,
                 onMoveUp: { viewModel.moveSelectionUp() },
                 onMoveDown: { viewModel.moveSelectionDown() },
-                onConfirm: { viewModel.confirmSelection() },
-                onOpenSettings: onOpenSettings
+                onConfirm: onConfirm,
+                onOpenSettings: onOpenSettings,
+                onEscape: onEscape
             )
 
             GearButton { onOpenSettings() }

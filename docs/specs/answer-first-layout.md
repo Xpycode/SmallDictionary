@@ -1,7 +1,18 @@
 # Answer-first result layout
 
-Status: design approved 2026-12-11; implementation pending. Selected plan:
+Status: implemented, validated and accepted by user (“pass”) on 2026-12-11. Selected plan:
 [Answer-first tasks](../../IMPLEMENTATION_PLAN.md#answer-first-tasks).
+
+## Latest interaction revision (2026-12-11)
+
+User requested removal of visible copy icons/actions after the UI follow-up trial. Clicking a
+translation selects it; Return copies that selected text and closes the panel. With no selected
+result, Return closes without copying. A failed clipboard write keeps the panel open.
+The centered Return footer shows the selected translation in bold (“Copy **translation** and close”).
+App switching/losing keyboard focus dismisses the panel while retaining the search. Existing
+hotkey toggle and two-stage Escape remain. Command-Return auto-paste is explicitly deferred.
+These changes supersede the earlier visible Copy-action/confirmation and stay-open Return
+requirements below; prior layout/selection/ranking requirements and historical evidence remain.
 
 ## Goal and user journey
 
