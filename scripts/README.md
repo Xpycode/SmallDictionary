@@ -44,3 +44,37 @@ app-side query fold must match this expression exactly; it is defined once in
 The dictionary data comes from [wikdict.com](https://wikdict.com/) (derived from
 Wiktionary) and is licensed **CC-BY-SA 4.0**. Attribution ships in the app's
 About UI.
+
+## Supplemental offline dictionary (WordInfo v1)
+
+Use Python 3.11+ from the project root. Xcode and the app never fetch sources.
+`scripts/wordinfo/sources.json` pins the existing translation bundle and the three
+source archives. Keep the matching archives in the ignored `04_Exports/WordInfo/`
+directory. The trial's OpenThesaurus ZIP and WordNet XML gzip can be copied there
+unchanged. The Kaikki source is the **raw English edition** (both languages).
+Allow space for ~3.1 GB compressed plus the filtered SQLite file and build outputs.
+The expanded JSONL is never stored.
+
+```bash
+# Explicit network step only if a matching archive is missing.
+python3 scripts/wordinfo/sources.py --fetch
+# Alternatively, rebuild the filtered cache from local pinned archives, offline.
+python3 scripts/wordinfo/sources.py
+# Test, then run offline conversion and print the 40-word comparison.
+python3 -B -m unittest discover -s scripts/tests -p 'test_wordinfo*.py'
+python3 scripts/build-wordinfo.py --manifest scripts/wordinfo/sources.json --verify-sample
+```
+
+A rolling URL may have advanced since the snapshot. A mismatch fails closed.
+Restore the pinned archive from a trusted copy or review a new snapshot separately.
+For an intentional update, stage files outside the active cache, verify the upstream
+dates, notices, file lengths, compression integrity and SHA-256, then review the
+manifest changes. Record the filtered database hash on the same Python/SQLite
+toolchain. Review regenerated content before accepting a new fingerprint, including
+changes due to a different SQLite version. Preserve the existing translation database.
+
+The converter checks coverage even without the verbose flag. Compare the candidate
+hashes from two builds. A size rejection leaves the inspected candidate under
+`04_Exports/WordInfo/WordInfo.candidate.sqlite3` and preserves any existing
+`01_Project/SmallDictionary/Resources/WordInfo.sqlite3`. Only a passing conversion
+replaces that resource. Regenerate the Xcode project after adding resources.

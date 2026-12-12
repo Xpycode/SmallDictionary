@@ -1,0 +1,32 @@
+{
+  "dictionary": {
+    "path": "01_Project/SmallDictionary/Resources/Dictionary.sqlite3",
+    "version": "WikDict SQLite 2, local bundle fingerprinted 2026-12-12",
+    "url": "https://download.wikdict.com/dictionaries/sqlite/2/",
+    "notice": "WikDict and Wiktionary contributors, CC BY-SA 4.0. German and English headwords and ranking.",
+    "sha256": "d5abee9ea5bd3379ad3ce521a2ff3c794bb12e6d2ef200f64db6cd60e8a352ab"
+  },
+  "ot": {
+    "path": "04_Exports/WordInfo/OpenThesaurus-Textversion.zip",
+    "version": "2026-12-10 23:20",
+    "url": "https://www.openthesaurus.de/export/OpenThesaurus-Textversion.zip",
+    "notice": "OpenThesaurus, https://www.openthesaurus.de, copyright 2003-2025 Daniel Naber. CC BY-SA 4.0 option per LICENSE.txt. Groups filtered and tags separated.",
+    "sha256": "6269041885d12cbfd71bbea49923915ec073d178c99c3787e2f90da31f68f027"
+  },
+  "oewn": {
+    "path": "04_Exports/WordInfo/english-wordnet-2024.xml.gz",
+    "version": "2024",
+    "url": "https://en-word.net/static/english-wordnet-2024.xml.gz",
+    "notice": "Open English Wordnet Community, derived from Princeton WordNet. CC BY 4.0. Filtered senses, shortened glosses and relations.",
+    "sha256": "e1f633b0a93758cae34ea27c44c4dad310a8af2467b155f99dd6673af697e875"
+  },
+  "kaikki": {
+    "path": "04_Exports/WordInfo/raw.jsonl.gz",
+    "version": "English Wiktionary dump 2026-10-01, extracted 2026-10-30",
+    "url": "https://kaikki.org/dictionary/raw-wiktextract-data.jsonl.gz",
+    "notice": "English Wiktionary contributors via Kaikki.org and Wiktextract (Tatu Ylonen), CC BY-SA 4.0. Filtered German and English origins, cleaned text and lemma links. Original titles in origin.source_title.",
+    "sha256": "5ff2c072f8099f2d2ce484bd6957bf179f046d2ad37bc36555edf8bb84cb5291",
+    "filtered_path": "04_Exports/WordInfo/kaikki.filtered.sqlite3",
+    "filtered_sha256": "78a595e395c0f72c3361f2f14b05baff98544d59ebe6a049358cdf0d2569a232"
+  }
+}
