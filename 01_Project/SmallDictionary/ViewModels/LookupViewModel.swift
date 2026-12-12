@@ -58,6 +58,7 @@ final class LookupViewModel {
     // Test seams: the latest scheduled pipeline tasks. Internal (not private)
     // so unit tests can await their completion deterministically.
     private(set) var searchTask: Task<Void, Never>?
+    private(set) var wordInfoTask: Task<Void, Never>?
     private(set) var confirmationTask: Task<Void, Never>?
 
     // MARK: - Configuration
@@ -74,6 +75,7 @@ final class LookupViewModel {
     )
 
     private let lookup: @Sendable (String) async -> LookupPage
+    private let wordInfoProvider: (any WordInfoProviding)?
     private let pasteboard: NSPasteboard
     private let debounceInterval: Duration
     private let sleep: @Sendable (_ duration: Duration) async throws -> Void
@@ -93,12 +95,14 @@ final class LookupViewModel {
     ///     "Copied" fade-out. Injected by tests; defaults to `Task.sleep`.
     init(
         store: DictionaryStore,
+        wordInfoProvider: (any WordInfoProviding)? = nil,
         pasteboard: NSPasteboard = .general,
         debounceInterval: Duration = LookupViewModel.defaultDebounceInterval,
         sleep: @escaping @Sendable (_ duration: Duration) async throws -> Void = { try await Task.sleep(for: $0) },
         lookup: (@Sendable (String) async -> LookupPage)? = nil
     ) {
         self.lookup = lookup ?? { await store.lookup($0) }
+        self.wordInfoProvider = wordInfoProvider
         self.pasteboard = pasteboard
         self.debounceInterval = debounceInterval
         self.sleep = sleep
@@ -121,6 +125,10 @@ final class LookupViewModel {
         // that task is still in its debounce sleep or already mid-lookup.
         searchTask?.cancel()
         searchTask = nil
+        wordInfoTask?.cancel()
+        wordInfoTask = nil
+        if presentation.showsModeBar { presentation.setWordInfo([]) }
+        selectedTargetID = nil
         clearCopyFeedback()
         selectionLookupPending = false
         suggestionGeneration &+= 1
@@ -174,11 +182,12 @@ final class LookupViewModel {
         suggestions = page.state == .noMatch && page.results.isEmpty ? page.suggestions : []
         selectedSuggestionID = nil
         results = page.results
-        presentation = LookupPresentation(query: query, results: page.results)
+        presentation = LookupPresentation(query: query, results: page.results, generation: suggestionGeneration)
         selectedTargetID = presentation.selectableTargets.first?.id
         switch page.state {
         case .results:
             phase = .results
+            loadWordInfo()
         case .noMatch:
             phase = .noMatch
         case .databaseUnavailable(let reason):
@@ -186,11 +195,77 @@ final class LookupViewModel {
         }
     }
 
+    // MARK: - Supplemental data and modes
+
+    private func loadWordInfo() {
+        guard let wordInfoProvider else { return }
+        let keys = presentation.exactKeys
+        guard !keys.isEmpty else { return }
+        let generation = presentation.generation
+        wordInfoTask = Task { [weak self] in
+            guard !Task.isCancelled else { return }
+            do {
+                let records = try await wordInfoProvider.wordInfo(for: keys)
+                guard !Task.isCancelled, let self, self.hasCurrentResults,
+                      self.presentation.generation == generation else { return }
+                self.presentation.setWordInfo(records)
+            } catch is CancellationError {
+                return
+            } catch {
+                if !Task.isCancelled { Self.logger.error("Supplemental word information unavailable.") }
+            }
+        }
+    }
+
+    // Retained translation rows during debounce are display-only, even for A → B → A.
+    private var hasCurrentResults: Bool {
+        phase == .results && presentation.generation == suggestionGeneration
+    }
+
+    var mode: LookupPresentation.Mode { presentation.mode }
+
+    /// Native controls pass their captured page generation. Keyboard events use the current page.
+    @discardableResult
+    func selectMode(_ mode: LookupPresentation.Mode, generation: UInt64? = nil) -> Bool {
+        guard hasCurrentResults, presentation.showsModeBar, presentation.isEnabled(mode),
+              generation == nil || generation == presentation.generation else { return false }
+        guard mode != self.mode else { return true }
+        clearCopyFeedback()
+        presentation.selectMode(mode)
+        selectedTargetID = presentation.selectableTargets.first?.id
+        return true
+    }
+
+    @discardableResult
+    func cycleMode(backwards: Bool = false) -> Bool {
+        guard presentation.showsModeBar else { return false }
+        let enabled = LookupPresentation.Mode.allCases.filter { presentation.isEnabled($0) }
+        guard let index = enabled.firstIndex(of: mode) else { return false }
+        let step = backwards ? enabled.count - 1 : 1
+        return selectMode(enabled[(index + step) % enabled.count])
+    }
+
+    enum FooterAction: Equatable {
+        case copyAndLookUp(String)
+        case lookUpSuggestion(String)
+        case selectSuggestion
+        case close
+    }
+
+    var footerAction: FooterAction {
+        if let suggestion = selectedSuggestion { return .lookUpSuggestion(suggestion.headword) }
+        if !suggestions.isEmpty { return .selectSuggestion }
+        if let target = selectedTarget { return .copyAndLookUp(target.text) }
+        return .close
+    }
+
     // MARK: - Copy
 
     /// Copies a whole result ("Haus: house | home | …", or the bare headword
     /// when the row has no translations) and shows "Copied" feedback.
-    func copyResult(_ result: LookupResult) {
+    func copyResult(_ result: LookupResult, generation: UInt64) {
+        guard generation == presentation.generation else { return }
+        guard hasCurrentResults, mode == .translations, results.contains(result) else { return }
         let text = result.translations.isEmpty
             ? result.headword
             : "\(result.headword): \(result.translations.joined(separator: " | "))"
@@ -200,12 +275,12 @@ final class LookupViewModel {
     // MARK: - Translation selection
 
     var selectedTarget: LookupPresentation.Target? {
-        guard phase == .results else { return nil }
+        guard hasCurrentResults else { return nil }
         return presentation.selectableTargets.first { $0.id == selectedTargetID }
     }
 
     func selectTarget(_ id: LookupPresentation.TargetID) {
-        guard phase == .results, presentation.selectableTargets.contains(where: { $0.id == id }) else { return }
+        guard hasCurrentResults, presentation.selectableTargets.contains(where: { $0.id == id }) else { return }
         selectedTargetID = id
     }
 
@@ -224,7 +299,7 @@ final class LookupViewModel {
             return
         }
         let targets = presentation.selectableTargets
-        guard phase == .results, !targets.isEmpty else { return }
+        guard hasCurrentResults, !targets.isEmpty else { return }
         let current = targets.firstIndex { $0.id == selectedTargetID } ?? 0
         selectedTargetID = targets[min(max(current + offset, 0), targets.count - 1)].id
     }
@@ -291,19 +366,23 @@ final class LookupViewModel {
     /// Copy and highlight always identify the same target. Reject stale controls.
     @discardableResult
     func copyTarget(_ id: LookupPresentation.TargetID) -> Bool {
-        guard phase == .results,
+        guard hasCurrentResults,
               let target = presentation.selectableTargets.first(where: { $0.id == id }) else { return false }
         selectedTargetID = id
-        return copy(text: target.text, target: CopyTarget(resultID: id.resultID, translationIndex: id.translationIndex))
+        var feedback = CopyTarget(resultID: id.resultID, translationIndex: id.translationIndex)
+        if case .term = id { feedback.termID = id }
+        return copy(text: target.text, target: feedback)
     }
 
     /// Copies a single translation of a result and shows "Copied" feedback.
-    func copyTranslation(_ index: Int, of result: LookupResult) {
+    func copyTranslation(_ index: Int, of result: LookupResult, generation: UInt64) {
+        guard generation == presentation.generation else { return }
         guard result.translations.indices.contains(index) else {
             Self.logger.error("Copy requested for translation \(index) of '\(result.headword)' (\(result.translations.count) translations).")
             return
         }
-        copyTarget(LookupPresentation.TargetID(resultID: result.id, translationIndex: index))
+        guard results.contains(result) else { return }
+        copyTarget(.translation(resultID: result.id, index: index, generation: generation))
     }
 
     @discardableResult
@@ -369,6 +448,8 @@ final class LookupViewModel {
     /// first Escape, never by ordinary hide/show cycles.
     func reset() {
         // Cancel first so a pending search can never race the clears below.
+        wordInfoTask?.cancel()
+        wordInfoTask = nil
         searchTask?.cancel()
         searchTask = nil
         confirmationTask?.cancel()
@@ -408,5 +489,6 @@ final class LookupViewModel {
         let resultID: String
         /// Index into the result's translations; nil means the whole result.
         let translationIndex: Int?
+        var termID: LookupPresentation.TargetID?
     }
 }

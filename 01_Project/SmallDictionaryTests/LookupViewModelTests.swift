@@ -73,6 +73,200 @@ final class LookupViewModelTests: XCTestCase {
         await viewModel.searchTask?.value
     }
 
+    private struct InfoFake: WordInfoProviding {
+        var gate: ScriptedSleeper?
+        var includeTerms = true
+        var fails = false
+
+        func wordInfo(for keys: [WordInfo.Key]) async throws -> [WordInfo] {
+            // Deliberately ignore cancellation while suspended.
+            if let gate { try await gate.sleepOnce(.zero) }
+            if fails { throw CocoaError(.fileReadCorruptFile) }
+            guard keys == [.init(language: .german, headword: "Haus")] else { return [] }
+            let group = WordInfo.Group(id: 1, gloss: nil, terms: [
+                .init(id: 1, text: "Gebäude", tag: nil, relation: .synonym),
+                .init(id: 2, text: "outside", tag: nil, relation: .opposite)
+            ])
+            return [WordInfo(key: keys[0], groups: includeTerms ? [group] : [], origins: [
+                .init(id: 1, text: "Perhaps from…", sourceTitle: "Haus"),
+                .init(id: 2, text: "Unknown.", sourceTitle: "Haus")
+            ])]
+        }
+    }
+
+    private func infoModel(_ provider: InfoFake, board: NSPasteboard = .withUniqueName()) throws -> LookupViewModel {
+        LookupViewModel(store: try DictionaryStore(databaseURL: fixtureURL),
+                        wordInfoProvider: provider, pasteboard: board, sleep: { _ in })
+    }
+
+    func testTranslationsPublishFirstAndDelayedInfoPreservesHiddenSelection() async throws {
+        let gate = ScriptedSleeper()
+        let model = try infoModel(InfoFake(gate: gate))
+        model.query = "haus"
+        await model.searchTask?.value
+        XCTAssertEqual(model.results.map(\.headword), hausHeadwords)
+        XCTAssertFalse(model.presentation.showsModeBar)
+        XCTAssertFalse(model.cycleMode())
+        model.moveSelectionDown()
+        let selection = try XCTUnwrap(model.selectedTarget)
+        model.panelDidHide()
+        await gate.waitForRequests(1)
+        gate.releaseAll()
+        await model.wordInfoTask?.value
+        XCTAssertTrue(model.presentation.showsModeBar)
+        XCTAssertEqual(model.mode, .translations)
+        XCTAssertEqual(model.selectedTarget, selection)
+        XCTAssertTrue(model.cycleMode())
+        XCTAssertEqual(model.mode, .synonyms)
+        model.moveSelectionDown()
+        model.panelDidHide()
+        XCTAssertEqual(model.mode, .synonyms)
+        XCTAssertEqual(model.selectedTarget?.text, "outside")
+        XCTAssertTrue(model.cycleMode())
+        XCTAssertEqual(model.mode, .origins)
+        XCTAssertTrue(model.cycleMode())
+        XCTAssertEqual(model.mode, .translations)
+        XCTAssertTrue(model.cycleMode(backwards: true))
+        XCTAssertEqual(model.mode, .origins)
+        XCTAssertEqual(model.handleEscape(), .clearedQuery)
+        XCTAssertEqual(model.mode, .translations)
+        XCTAssertFalse(model.presentation.showsModeBar)
+        XCTAssertEqual(model.handleEscape(), .dismissPanel)
+    }
+
+    func testOriginsSkipDisabledSynonymsAndCloseWithoutCopy() async throws {
+        let board = NSPasteboard.withUniqueName()
+        board.setString("untouched", forType: .string)
+        let model = try infoModel(InfoFake(includeTerms: false), board: board)
+        model.query = "haus"
+        await model.searchTask?.value
+        await model.wordInfoTask?.value
+        let translation = try XCTUnwrap(model.selectedTarget)
+        XCTAssertFalse(model.selectMode(.synonyms))
+        XCTAssertEqual(model.selectedTarget, translation)
+        XCTAssertTrue(model.cycleMode())
+        XCTAssertEqual(model.mode, .origins)
+        XCTAssertEqual(model.presentation.originSections.first?.origins.map(\.text), ["Perhaps from…", "Unknown."])
+        XCTAssertTrue(model.presentation.selectableTargets.isEmpty)
+        model.moveSelectionDown()
+        model.selectTarget(translation.id)
+        XCTAssertNil(model.selectedTargetID)
+        XCTAssertFalse(model.copyTarget(translation.id))
+        XCTAssertFalse(model.lookUpSelectedWord())
+        XCTAssertEqual(model.footerAction, .close)
+        XCTAssertEqual(model.confirmAction(), .dismiss)
+        XCTAssertEqual(board.string(forType: .string), "untouched")
+        XCTAssertTrue(model.cycleMode(backwards: true))
+        XCTAssertEqual(model.mode, .translations)
+        XCTAssertTrue(model.selectMode(.origins))
+    }
+
+    func testSynonymAndOppositeCopyAndFreshLookupUseOnlySelectedTerm() async throws {
+        for word in ["Gebäude", "outside"] {
+            let board = NSPasteboard.withUniqueName()
+            let model = try infoModel(InfoFake(), board: board)
+            model.query = "haus"
+            await model.searchTask?.value
+            await model.wordInfoTask?.value
+            XCTAssertTrue(model.selectMode(.synonyms))
+            if word == "outside" { model.moveSelectionDown() }
+            XCTAssertEqual(model.footerAction, .copyAndLookUp(word))
+            XCTAssertEqual(model.confirmAction(), .copiedAndDismiss)
+            XCTAssertEqual(model.lastCopied?.termID, model.selectedTargetID)
+            XCTAssertEqual(board.string(forType: .string), word)
+            let count = board.changeCount
+            XCTAssertTrue(model.lookUpSelectedWord())
+            XCTAssertEqual(model.query, word)
+            XCTAssertEqual(model.mode, .translations)
+            XCTAssertFalse(model.presentation.showsModeBar)
+            XCTAssertEqual(model.confirmAction(), .lookupStarted)
+            await model.searchTask?.value
+            XCTAssertEqual(board.changeCount, count)
+        }
+    }
+
+    func testRepeatedQueryRejectsRetainedAndReplacedPageActionsAndLateReads() async throws {
+        let gate = ScriptedSleeper()
+        let board = NSPasteboard.withUniqueName()
+        let model = try infoModel(InfoFake(gate: gate), board: board)
+        model.query = "haus"
+        await model.searchTask?.value
+        let oldTask = try XCTUnwrap(model.wordInfoTask)
+        await gate.waitForRequests(1)
+        let translation = try XCTUnwrap(model.selectedTarget)
+        let generation = model.presentation.generation
+        let oldResult = try XCTUnwrap(model.results.first)
+        model.query = "house"
+        model.query = "haus"
+        XCTAssertTrue(oldTask.isCancelled)
+        XCTAssertEqual(model.presentation.query, "haus")
+        model.moveSelectionDown()
+        XCTAssertNil(model.selectedTarget)
+        XCTAssertFalse(model.confirmSelection())
+        XCTAssertFalse(model.copyTarget(translation.id))
+        XCTAssertFalse(model.lookUpSelectedWord())
+        await model.searchTask?.value
+        await gate.waitForRequests(2)
+        gate.releaseFirst()
+        await oldTask.value
+        XCTAssertFalse(model.presentation.showsModeBar)
+        gate.releaseAll()
+        await model.wordInfoTask?.value
+        XCTAssertFalse(model.copyTarget(translation.id))
+        model.copyResult(oldResult, generation: generation)
+        model.copyTranslation(0, of: oldResult, generation: generation)
+        XCTAssertNil(board.string(forType: .string))
+        XCTAssertFalse(model.selectMode(.synonyms, generation: generation))
+        XCTAssertTrue(model.selectMode(.synonyms))
+        let term = try XCTUnwrap(model.selectedTarget)
+        model.query = "house"
+        model.query = "haus"
+        XCTAssertEqual(model.mode, .translations)
+        XCTAssertFalse(model.presentation.showsModeBar)
+        XCTAssertFalse(model.copyTarget(term.id))
+        await model.searchTask?.value
+        await gate.waitForRequests(1)
+        gate.releaseAll()
+        await model.wordInfoTask?.value
+        XCTAssertTrue(model.selectMode(.synonyms))
+        XCTAssertFalse(model.copyTarget(term.id))
+        XCTAssertNil(board.string(forType: .string))
+    }
+
+    func testResetRejectsDelayedWordInfo() async throws {
+        let gate = ScriptedSleeper()
+        let model = try infoModel(InfoFake(gate: gate))
+        model.query = "haus"
+        await model.searchTask?.value
+        let task = try XCTUnwrap(model.wordInfoTask)
+        await gate.waitForRequests(1)
+        model.reset()
+        gate.releaseAll()
+        await task.value
+        XCTAssertTrue(task.isCancelled)
+        XCTAssertNil(model.wordInfoTask)
+        XCTAssertEqual(model.presentation, .empty)
+    }
+
+    func testFailureMissAndRelatedOnlyKeepOrdinaryTranslations() async throws {
+        let model = try infoModel(InfoFake(fails: true))
+        model.query = "haus"
+        await model.searchTask?.value
+        await model.wordInfoTask?.value
+        XCTAssertFalse(model.presentation.showsModeBar)
+        XCTAssertEqual(model.selectedTarget?.text, "house")
+        let empty = try infoModel(InfoFake())
+        empty.query = "house"
+        await empty.searchTask?.value
+        await empty.wordInfoTask?.value
+        XCTAssertFalse(empty.presentation.showsModeBar)
+        empty.query = "hau"
+        await empty.searchTask?.value
+        XCTAssertEqual(empty.phase, .results)
+        XCTAssertNil(empty.wordInfoTask)
+        XCTAssertFalse(empty.presentation.showsModeBar)
+    }
+
     func testLookUpSelectedTranslationStartsLookupWithoutCopyAndKeepsReturnOpen() async throws {
         let board = NSPasteboard.withUniqueName()
         board.setString("untouched", forType: .string)
@@ -613,7 +807,7 @@ final class LookupViewModelTests: XCTestCase {
         await runSearch(on: viewModel, sleeper: sleeper)
         let haus = try XCTUnwrap(viewModel.results.first)
 
-        viewModel.copyResult(haus)
+        viewModel.copyResult(haus, generation: viewModel.presentation.generation)
         let confirmation = viewModel.confirmationTask
 
         XCTAssertEqual(
@@ -638,7 +832,7 @@ final class LookupViewModelTests: XCTestCase {
         await runSearch(on: viewModel, sleeper: sleeper)
         let haus = try XCTUnwrap(viewModel.results.first)
 
-        viewModel.copyTranslation(1, of: haus)
+        viewModel.copyTranslation(1, of: haus, generation: viewModel.presentation.generation)
         let confirmation = viewModel.confirmationTask
 
         XCTAssertEqual(pasteboard.string(forType: .string), "home")
@@ -659,12 +853,12 @@ final class LookupViewModelTests: XCTestCase {
         let haus = try XCTUnwrap(viewModel.results.first, "Fixture 'haus' page must have a first row.")
 
         // First copy and its confirmation delay starts ticking.
-        viewModel.copyTranslation(0, of: haus)
+        viewModel.copyTranslation(0, of: haus, generation: viewModel.presentation.generation)
         await sleeper.waitForRequests(1)
         let staleConfirmation = viewModel.confirmationTask
 
         // A second copy supersedes the first one's confirmation.
-        viewModel.copyResult(haus)
+        viewModel.copyResult(haus, generation: viewModel.presentation.generation)
         XCTAssertEqual(
             viewModel.lastCopied,
             CopyTarget(resultID: haus.id, translationIndex: nil),
@@ -845,7 +1039,7 @@ final class LookupViewModelTests: XCTestCase {
         viewModel.query = "haus"
         await runSearch(on: viewModel, sleeper: sleeper)
         let haus = try XCTUnwrap(viewModel.results.first)
-        viewModel.copyTranslation(0, of: haus)
+        viewModel.copyTranslation(0, of: haus, generation: viewModel.presentation.generation)
 
         viewModel.reset()
 

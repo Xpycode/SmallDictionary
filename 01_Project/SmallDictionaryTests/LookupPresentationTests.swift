@@ -52,6 +52,34 @@ final class LookupPresentationTests: XCTestCase {
         XCTAssertEqual(LookupPresentation(query: "GIFT", results: [first, second, fallback]).selectableTargets.map(\.id), targets.map(\.id))
     }
 
+    func testSupplementalSectionsPreserveExactKeyOrderTagsAndScopedTermIdentities() {
+        let german = result("Bank")
+        let english = result("bank", .english)
+        var page = LookupPresentation(query: "bank", results: [german, english, german, result("Bankhaus")])
+        let de = WordInfo.Key(language: .german, headword: "Bank")
+        let en = WordInfo.Key(language: .english, headword: "bank")
+        XCTAssertEqual(page.exactKeys, [de, en])
+        let terms = [
+            WordInfo.Term(id: 0, text: "same", tag: "ugs.", relation: .synonym),
+            WordInfo.Term(id: 1, text: "same", tag: nil, relation: .similar)
+        ]
+        let groups = [WordInfo.Group(id: 0, gloss: nil, terms: terms),
+                      WordInfo.Group(id: 1, gloss: "another sense", terms: terms)]
+        page.setWordInfo([WordInfo(key: en, groups: groups, origins: []),
+                          WordInfo(key: .init(language: .german, headword: "Bankhaus"), groups: groups, origins: []),
+                          WordInfo(key: de, groups: groups, origins: [])])
+        let translation = page.selectableTargets.first
+        page.selectMode(.synonyms)
+        XCTAssertEqual(page.synonymSections.map(\.key), [de, en])
+        XCTAssertNil(page.synonymSections[0].groups[0].gloss)
+        XCTAssertEqual(page.synonymSections[1].groups[1].gloss, "another sense")
+        XCTAssertEqual(page.synonymSections[0].groups[0].rows.first?.tag, "ugs.")
+        XCTAssertEqual(page.synonymSections[1].groups[1].rows.last?.relation, .similar)
+        XCTAssertEqual(Set(page.selectableTargets.map(\.id)).count, 8)
+        XCTAssertTrue(page.selectableTargets.allSatisfy { !$0.isHeadwordFallback && $0.id != translation?.id })
+        XCTAssertFalse(page.isEnabled(.origins))
+    }
+
     func testEmptyPageHasNoHeadingsOrTargets() {
         let presentation = LookupPresentation(query: "missing", results: [])
         XCTAssertTrue(presentation.exactEntries.isEmpty)
