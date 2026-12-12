@@ -163,6 +163,8 @@ final class LookupPanelController: NSObject, NSWindowDelegate {
     func summon() {
         place(panelFrame(), display: false)
         panel.makeKeyAndOrderFront(nil)
+        // SwiftUI can defer mounting the native field until the first layout.
+        panel.contentView?.layoutSubtreeIfNeeded()
         restoreSearchFocus(in: panel.contentView)
         installClickAwayMonitor()
     }

@@ -28,7 +28,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // MARK: - Runtime graph
 
     /// Search state shared by the panel views for this process lifetime.
-    private lazy var viewModel = LookupViewModel(store: DictionaryStore())
+    private lazy var viewModel = LookupViewModel(
+        store: DictionaryStore(),
+        wordInfoProvider: Bundle.main.url(forResource: "WordInfo", withExtension: "sqlite3")
+            .map { WordInfoStore(databaseURL: $0) }
+    )
 
     /// The single settings window (created on first show()).
     private lazy var settingsWindowController = SettingsWindowController()
@@ -108,6 +112,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         AppSettings.shared.onHotKeyChange = { [weak self] binding in
             self?.registerHotKey(binding)
         }
+
+        #if DEBUG
+        // Atlas runs in an isolated login where the global shortcut may be occupied.
+        if ProcessInfo.processInfo.environment["SMALLDICTIONARY_TEST_SHOW_PANEL"] == "1" {
+            panelController.toggle()
+        }
+        #endif
 
         Self.logger.info("SmallDictionary launched.")
     }

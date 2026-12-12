@@ -10,6 +10,7 @@ final class PanelSearchField: NSTextField {
 
     /// Command-Comma action (opens Settings); owned by the representable.
     var onSettingsCommand: (() -> Void)?
+    weak var modeModel: LookupViewModel?
     var onLookupSelectedCommand: (() -> Void)?
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
@@ -19,6 +20,11 @@ final class PanelSearchField: NSTextField {
         }
         if event.keyCode == 36 || event.keyCode == 76 {
             onLookupSelectedCommand?()
+            return true
+        }
+        if let key = event.charactersIgnoringModifiers, let number = Int(key),
+           let mode = LookupPresentation.Mode(rawValue: number),
+           modeModel?.selectMode(mode) == true {
             return true
         }
         switch event.charactersIgnoringModifiers?.lowercased() {
@@ -97,6 +103,7 @@ struct SearchField: NSViewRepresentable {
         context.coordinator.onMoveDown = onMoveDown
         context.coordinator.onConfirm = onConfirm
         context.coordinator.onEscape = onEscape
+        (field as? PanelSearchField)?.modeModel = viewModel
         (field as? PanelSearchField)?.onSettingsCommand = { [onOpenSettings] in onOpenSettings() }
         (field as? PanelSearchField)?.onLookupSelectedCommand = { [weak viewModel] in viewModel?.lookUpSelectedWord() }
         sync(query: viewModel.query, into: field)
@@ -164,6 +171,10 @@ struct SearchField: NSViewRepresentable {
             doCommandBy commandSelector: Selector
         ) -> Bool {
             switch commandSelector {
+            case #selector(NSResponder.insertTab(_:)):
+                return !textView.hasMarkedText() && viewModel?.cycleMode() == true
+            case #selector(NSResponder.insertBacktab(_:)):
+                return !textView.hasMarkedText() && viewModel?.cycleMode(backwards: true) == true
             case #selector(NSResponder.cancelOperation(_:)):
                 onEscape?()
                 return true

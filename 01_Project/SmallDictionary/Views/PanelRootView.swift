@@ -91,6 +91,9 @@ struct PanelRootView: View {
                         .frame(height: PanelPresentation.dividerHeight)
 
                     if viewModel.phase == .results {
+                        if viewModel.presentation.showsModeBar {
+                            ModeBar(viewModel: viewModel, width: contentWidth)
+                        }
                         ResultsList(viewModel: viewModel, width: contentWidth)
                     } else {
                         EmptyStateView(viewModel: viewModel)
@@ -107,18 +110,16 @@ struct PanelRootView: View {
                         ScrollView([.horizontal, .vertical]) {
                             HStack(alignment: .firstTextBaseline, spacing: 18) {
                                 HStack(alignment: .firstTextBaseline, spacing: 7) {
-                                    if viewModel.selectedTarget != nil || viewModel.selectedSuggestion != nil {
+                                    if viewModel.footerAction != .selectSuggestion {
                                         shortcutKeycap("Return")
                                     }
                                     footerText
                                         .fixedSize(horizontal: false, vertical: true)
                                 }
-                                if viewModel.selectedSuggestion == nil,
-                                   viewModel.suggestions.isEmpty,
-                                   let target = viewModel.selectedTarget {
+                                if case .copyAndLookUp(let word) = viewModel.footerAction {
                                     HStack(alignment: .firstTextBaseline, spacing: 7) {
                                         shortcutKeycap("Command-Return")
-                                        (Text("Look up ") + Text(target.text).bold())
+                                        (Text("Look up ") + Text(word).bold())
                                             .fixedSize(horizontal: false, vertical: true)
                                     }
                                 }
@@ -186,19 +187,21 @@ struct PanelRootView: View {
     }
 
     private var footerText: Text {
-        if let suggestion = viewModel.selectedSuggestion {
-            return Text("Look up ") + Text(suggestion.headword).bold()
+        switch viewModel.footerAction {
+        case .lookUpSuggestion(let word): Text("Look up ") + Text(word).bold()
+        case .selectSuggestion: Text("Use arrow keys to select a suggestion")
+        case .close: Text("Close panel")
+        case .copyAndLookUp(let word): Text("Copy ") + Text(word).bold() + Text(" and close")
         }
-        if !viewModel.suggestions.isEmpty { return Text("Use arrow keys to select a suggestion") }
-        guard let target = viewModel.selectedTarget else { return Text("Close panel") }
-        return Text("Copy ") + Text(target.text).bold() + Text(" and close")
     }
 
     private var footerAccessibilityLabel: String {
-        if let suggestion = viewModel.selectedSuggestion { return "Return: Look up \(suggestion.headword)" }
-        if !viewModel.suggestions.isEmpty { return "Use arrow keys to select a suggestion" }
-        guard let target = viewModel.selectedTarget else { return "Return: Close panel" }
-        return "Return: Copy \(target.text) and close. Command-Return: Look up \(target.text)"
+        switch viewModel.footerAction {
+        case .lookUpSuggestion(let word): "Return to look up \(word)"
+        case .selectSuggestion: "Use arrow keys to select a suggestion"
+        case .close: "Return to close panel"
+        case .copyAndLookUp(let word): "Return to copy \(word) and close. Command-Return to look up \(word)"
+        }
     }
 
     // MARK: - Search row

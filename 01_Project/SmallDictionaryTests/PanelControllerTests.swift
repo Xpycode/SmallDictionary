@@ -55,6 +55,26 @@ final class PanelControllerTests: XCTestCase {
         }
     }
 
+    func testSummonRestoresSearchEditorAfterFocusWasReleased() throws {
+        let controller = LookupPanelController()
+        defer { controller.dismiss() }
+        controller.summon()
+        let panel = try XCTUnwrap(NSApp.windows.first { $0 is LookupPanel && $0.isVisible })
+        func searchField(in view: NSView) -> PanelSearchField? {
+            if let field = view as? PanelSearchField { return field }
+            for child in view.subviews {
+                if let field = searchField(in: child) { return field }
+            }
+            return nil
+        }
+        let field = try XCTUnwrap(searchField(in: try XCTUnwrap(panel.contentView)))
+        XCTAssertTrue(panel.firstResponder === field || panel.firstResponder === field.currentEditor())
+        controller.dismiss()
+        XCTAssertTrue(panel.makeFirstResponder(nil))
+        controller.summon()
+        XCTAssertTrue(panel.firstResponder === field || panel.firstResponder === field.currentEditor())
+    }
+
     func testSummonWhileVisibleDoesNotDuplicatePanelOrMonitor() {
         let controller = LookupPanelController()
         defer { controller.dismiss() }   // never leave a monitor behind

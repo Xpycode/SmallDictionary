@@ -1,13 +1,26 @@
 import SwiftUI
 import AppKit
 
-/// Native controls deliberately refuse first responder: clicking a translation
+/// Native controls deliberately refuse first responder: clicking a result
 /// selects it while the search editor stays ready for the next keystroke.
 struct ResultsList: NSViewRepresentable {
     let viewModel: LookupViewModel
     let width: CGFloat
 
     func makeNSView(context: Context) -> ResultScrollView {
+        ResultScrollView.make()
+    }
+
+    func updateNSView(_ scroll: ResultScrollView, context: Context) {
+        scroll.render(viewModel.presentation, selected: viewModel.selectedTargetID, width: width) { id in
+            viewModel.selectTarget(id)
+        }
+    }
+}
+
+final class ResultScrollView: NSScrollView {
+    override var acceptsFirstResponder: Bool { false }
+    static func make() -> ResultScrollView {
         let scroll = ResultScrollView()
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
@@ -17,17 +30,20 @@ struct ResultsList: NSViewRepresentable {
         return scroll
     }
 
-    func updateNSView(_ scroll: ResultScrollView, context: Context) {
-        // Reading observable state here registers updates for selection and feedback.
-        let selected = viewModel.selectedTargetID
-        let presentation = viewModel.presentation
+    var selection: LookupPresentation.TargetID?
+    var page: LookupPresentation = .empty
+    var layoutWidth: CGFloat = 0
+    var pendingReveal: CGRect?
+
+    func render(_ presentation: LookupPresentation, selected: LookupPresentation.TargetID?,
+                width: CGFloat, onSelect: @escaping (LookupPresentation.TargetID) -> Void) {
         let geometry = PanelPresentation.layout(presentation, width: width)
-        guard let document = scroll.documentView as? ResultDocument else { return }
-        let pageChanged = scroll.page != presentation
-        let shouldReveal = scroll.selection != selected || pageChanged || scroll.layoutWidth != width
-        scroll.selection = selected
-        scroll.page = presentation
-        scroll.layoutWidth = width
+        guard let document = documentView as? ResultDocument else { return }
+        let pageChanged = page.generation != presentation.generation || page.mode != presentation.mode
+        let shouldReveal = selection != selected || pageChanged || layoutWidth != width
+        selection = selected
+        page = presentation
+        layoutWidth = width
         document.subviews.forEach { $0.removeFromSuperview() }
         document.frame = CGRect(x: 0, y: 0, width: width, height: geometry.height)
         for label in geometry.labels {
@@ -35,6 +51,8 @@ struct ResultsList: NSViewRepresentable {
             view.text = label.text
             view.size = label.size
             view.bold = label.bold
+            view.primary = label.primary
+            view.prose = label.prose
             view.setAccessibilityElement(true)
             view.setAccessibilityRole(.staticText)
             view.setAccessibilityLabel(label.text)
@@ -47,39 +65,34 @@ struct ResultsList: NSViewRepresentable {
         }
         for item in geometry.targets {
             let active = item.target.id == selected
-            let background = ResultSelection(frame: item.frame)
-            background.selected = active
-            document.addSubview(background)
-            let select = ResultAction(frame: item.textFrame)
+            let select = ResultAction(frame: item.frame)
+            select.selected = active
+            select.textFrame = item.textFrame.offsetBy(dx: -item.frame.minX, dy: -item.frame.minY)
+            select.tagLabel = item.tag
             select.text = item.target.isHeadwordFallback ? "\(item.target.text) (headword; no translation)" : item.target.text
             select.size = item.size
             select.state = active ? .on : .off
-            select.title = "Select \(select.text)"
-            select.setAccessibilityLabel("Select \(select.text)")
+            let description = select.text + (item.tag.map { ", " + $0.text } ?? "")
+            select.title = "Select \(description)"
+            select.setAccessibilityLabel(select.title)
             select.setAccessibilityValue(active ? "Selected" : "Not selected")
-            select.toolTip = select.text
-            select.onClick = { viewModel.selectTarget(item.target.id) }
+            select.toolTip = description
+            select.onClick = { onSelect(item.target.id) }
             document.addSubview(select)
-
         }
         if pageChanged {
-            scroll.contentView.scroll(to: .zero)
-            scroll.reflectScrolledClipView(scroll.contentView)
+            pendingReveal = nil
+            contentView.scroll(to: .zero)
+            reflectScrolledClipView(contentView)
         }
         if shouldReveal, let item = geometry.targets.first(where: { $0.target.id == selected }) {
             // Repeat after viewport layout: the height relay may resize the panel
             // in the same update as a new accepted page or a width change.
-            scroll.pendingReveal = item.frame.insetBy(dx: 0, dy: -4)
-            scroll.needsLayout = true
+            pendingReveal = item.frame.insetBy(dx: 0, dy: -4)
+            needsLayout = true
         }
     }
-}
 
-final class ResultScrollView: NSScrollView {
-    var selection: LookupPresentation.TargetID?
-    var page: LookupPresentation = .empty
-    var layoutWidth: CGFloat = 0
-    var pendingReveal: CGRect?
     override func layout() {
         super.layout()
         if let rect = pendingReveal, let documentView {
@@ -95,26 +108,21 @@ private final class ResultLabel: NSView {
     var text = ""
     var size: CGFloat = 14
     var bold = false
+    var primary = false
+    var prose = false
     override var isFlipped: Bool { true }
     override func draw(_ dirtyRect: NSRect) {
         (text as NSString).draw(with: bounds, options: [.usesLineFragmentOrigin, .usesFontLeading],
-            attributes: PanelPresentation.attributes(size: size, bold: bold, color: size == 18 ? .labelColor : .secondaryLabelColor))
-    }
-}
-private final class ResultSelection: NSView {
-    var selected = false
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
-    override func draw(_ dirtyRect: NSRect) {
-        if selected {
-            NSColor.controlAccentColor.withAlphaComponent(0.18).setFill()
-            NSBezierPath(roundedRect: bounds, xRadius: 8, yRadius: 8).fill()
-        }
+            attributes: PanelPresentation.attributes(size: size, bold: bold,
+                color: primary ? .labelColor : .secondaryLabelColor, prose: prose))
     }
 }
 private final class ResultAction: NSButton {
     var text = ""
     var size: CGFloat = 15
-    var ink: NSColor = .labelColor
+    var selected = false
+    var textFrame = CGRect.zero
+    var tagLabel: PanelPresentation.Label?
     var onClick: (() -> Void)?
     override var acceptsFirstResponder: Bool { false }
     override var isFlipped: Bool { true }
@@ -129,7 +137,16 @@ private final class ResultAction: NSButton {
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
     @objc private func activate() { onClick?() }
     override func draw(_ dirtyRect: NSRect) {
-        (text as NSString).draw(with: bounds, options: [.usesLineFragmentOrigin, .usesFontLeading],
-            attributes: PanelPresentation.attributes(size: size, color: ink))
+        if selected {
+            NSColor.controlAccentColor.withAlphaComponent(0.18).setFill()
+            NSBezierPath(roundedRect: bounds, xRadius: 8, yRadius: 8).fill()
+        }
+        (text as NSString).draw(with: textFrame, options: [.usesLineFragmentOrigin, .usesFontLeading],
+            attributes: PanelPresentation.attributes(size: size))
+        if let tagLabel {
+            let rect = tagLabel.frame.offsetBy(dx: -frame.minX, dy: -frame.minY)
+            (tagLabel.text as NSString).draw(with: rect, options: [.usesLineFragmentOrigin, .usesFontLeading],
+                attributes: PanelPresentation.attributes(size: tagLabel.size, color: .secondaryLabelColor))
+        }
     }
 }
