@@ -16,6 +16,7 @@
 # Usage:
 #   BUILD_NUMBER=1 scripts/release.sh 1.0.0
 #   Add --skip-notarize for a signed-only artifact (still performs real signing).
+#   scripts/release.sh --check-resources DIRECTORY checks a Resources folder only.
 #
 # One-time setup (see doc 61):
 #   1. Developer ID Application cert in the *login* keychain:
@@ -44,6 +45,22 @@ EXPORTS_DIR="$REPO_ROOT/04_Exports"
 BUILD_DIR="$EXPORTS_DIR/.build"          # transient: archive + export workspace
 ARCHIVE_PATH="$BUILD_DIR/$APP_NAME.xcarchive"
 
+check_resources() {
+  local directory="$1" name
+  for name in Dictionary.sqlite3 WordInfo.sqlite3 WordInfoCredits.txt; do
+    if [[ ! -f "$directory/$name" || ! -s "$directory/$name" || ! -r "$directory/$name" ]]; then
+      echo "Missing, empty or unreadable resource: $directory/$name" >&2
+      return 1
+    fi
+  done
+}
+
+if [[ "${1:-}" == --check-resources ]]; then
+  [[ $# -eq 2 && -n "$2" ]] || { echo "Expected a Resources directory" >&2; exit 2; }
+  check_resources "$2"
+  exit 0
+fi
+
 # ── Args ────────────────────────────────────────────────────────────────────
 VERSION=""
 BUILD_NUMBER="${BUILD_NUMBER:-}"
@@ -66,6 +83,7 @@ die() { printf '\033[1;31m✗ %s\033[0m\n' "$*" >&2; exit 1; }
 
 # ── Preflight ───────────────────────────────────────────────────────────────
 b "Preflight checks"
+check_resources "$PROJECT_DIR/$APP_NAME/Resources"
 
 command -v xcodegen >/dev/null || die "xcodegen not found (brew install xcodegen)"
 command -v xcodebuild >/dev/null || die "xcodebuild not found (install Xcode)"
@@ -88,11 +106,6 @@ if [[ "$SKIP_NOTARIZE" -eq 0 ]]; then
     || die "notarytool profile '$NOTARY_PROFILE' not found. See doc 61, one-time setup step 2 (or set NOTARY_PROFILE)."
   ok "notarytool profile: $NOTARY_PROFILE"
 fi
-
-# The bundled dictionary DB must be present before archiving.
-DB_SOURCE="$PROJECT_DIR/$APP_NAME/Resources/Dictionary.sqlite3"
-[[ -f "$DB_SOURCE" ]] || die "Bundled Dictionary.sqlite3 missing — run scripts/fetch-dictionary.sh first."
-ok "Bundled database: $(du -h "$DB_SOURCE" | cut -f1)"
 
 # ── Regenerate the Xcode project (project.yml is the source of truth) ────────
 b "Regenerating Xcode project from project.yml"
@@ -148,9 +161,7 @@ xcodebuild -exportArchive \
 APP="$EXPORT_DIR/$APP_NAME.app"
 [[ -d "$APP" ]] || die "Export failed — no $APP_NAME.app produced"
 
-# The exported app must carry the offline database.
-[[ -f "$APP/Contents/Resources/Dictionary.sqlite3" ]] \
-  || die "Exported app is missing Dictionary.sqlite3"
+check_resources "$APP/Contents/Resources"
 ok "Exported $APP"
 
 # ── Re-sign: guarantee Hardened Runtime flag + trusted timestamp ─────────────

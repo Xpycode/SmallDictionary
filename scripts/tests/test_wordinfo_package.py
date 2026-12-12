@@ -1,0 +1,54 @@
+"""Exercise only release.sh's read-only resource check on disposable bundles."""
+import json
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+
+
+SCRIPTS = Path(__file__).resolve().parents[1]
+RESOURCES = SCRIPTS.parent / "01_Project/SmallDictionary/Resources"
+FILES = ("Dictionary.sqlite3", "WordInfo.sqlite3", "WordInfoCredits.txt")
+
+
+class PackageTests(unittest.TestCase):
+    def test_release_resources(self):
+        with tempfile.TemporaryDirectory() as directory:
+            resources = Path(directory) / "Mock App.app/Contents/Resources"
+            resources.mkdir(parents=True)
+            for name in FILES:
+                (resources / name).write_bytes(b"fixture")
+
+            def check():
+                return subprocess.run(
+                    ["bash", SCRIPTS / "release.sh", "--check-resources", resources],
+                    text=True, capture_output=True,
+                )
+
+            result = check()
+            self.assertEqual(result.returncode, 0, result.stderr)
+            for name in FILES:
+                with self.subTest(name=name):
+                    path = resources / name
+                    path.unlink()
+                    for state in ("missing", "empty"):
+                        result = check()
+                        self.assertNotEqual(result.returncode, 0, state)
+                        self.assertIn(name, result.stderr)
+                        path.touch()
+                    path.write_bytes(b"fixture")
+
+    def test_credits_match_sources(self):
+        credits = (RESOURCES / "WordInfoCredits.txt").read_text(encoding="utf-8")
+        sources = json.loads((SCRIPTS / "wordinfo/sources.json").read_text())
+        for source in sources.values():
+            self.assertIn(source["version"], credits)
+            self.assertIn(source["url"], credits)
+        for notice in (
+            "Daniel Naber", "Open English Wordnet Community",
+            "WordNet 3.0 Copyright 2006 by Princeton University", "LICENSEE agrees to preserve same.",
+            "English Wiktionary contributors", "Tatu Ylonen", "Wiktextract", "Kaikki.org",
+            "https://en.wiktionary.org/wiki/", "https://creativecommons.org/licenses/by-sa/4.0/",
+            "https://creativecommons.org/licenses/by/4.0/",
+        ):
+            self.assertIn(notice, credits)

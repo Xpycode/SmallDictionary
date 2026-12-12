@@ -1,0 +1,44 @@
+German synonyms
+OpenThesaurus • Copyright (C) 2003-2025 Daniel Naber (naber at danielnaber de)
+Text export of 2026-12-10 23:20
+https://www.openthesaurus.de
+https://www.openthesaurus.de/export/OpenThesaurus-Textversion.zip
+We use the CC BY-SA 4.0 option offered in the archive’s LICENSE.txt. We filtered and deduplicated groups and separated usage labels from terms.
+
+English synonyms and related words
+Open English Wordnet Community • 2024 edition (CC BY 4.0)
+https://en-word.net/
+https://en-word.net/static/english-wordnet-2024.xml.gz
+The community expanded Princeton WordNet. We selected senses, shortened definitions and extracted synonyms, similar adjectives and opposites. The original Princeton notice appears below.
+https://github.com/globalwordnet/english-wordnet/blob/2024-edition/LICENSE.md
+
+Word origins
+English Wiktionary contributors • CC BY-SA 4.0
+English Wiktionary dump 2026-10-01, extracted 2026-10-30
+Kaikki.org provided the extraction using Wiktextract by Tatu Ylonen.
+https://kaikki.org/dictionary/rawdata.html
+https://kaikki.org/dictionary/raw-wiktextract-data.jsonl.gz
+We selected English and German entries, removed family trees and formatting, cleaned the prose and linked inflected forms to dictionary entries.
+
+For the authors of each passage, see the history of the article shown in Origins. The address uses the original page title, which may differ from the search term. For example, see https://en.wiktionary.org/wiki/Bank
+
+Translations and headwords
+WikDict • Data from Wiktionary contributors via DBnary • CC BY-SA 4.0
+WikDict SQLite 2, local bundle fingerprinted 2026-12-12
+https://wikdict.com
+https://download.wikdict.com/dictionaries/sqlite/2/
+We combined both translation directions and used the headwords and rankings to match synonyms and origins.
+
+Data licenses
+The adapted databases, including our changes, are available under Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0).
+https://creativecommons.org/licenses/by-sa/4.0/
+
+The underlying Open English Wordnet material remains available under Creative Commons Attribution 4.0 International (CC BY 4.0).
+https://creativecommons.org/licenses/by/4.0/
+
+These licenses cover the data. The data comes without warranty, including any implied warranty of merchantability or fitness for a particular purpose.
+
+WordNet 3.0 license
+-------------------
+
+WordNet Release 3.0 This software and database is being provided to you, the LICENSEE, by Princeton University under the following license. By obtaining, using and/or copying this software and database, you agree that you have read, understood, and will comply with these terms and conditions.: Permission to use, copy, modify and distribute this software and database and its documentation for any purpose and without fee or royalty is hereby granted, provided that you agree to comply with the following copyright notice and statements, including the disclaimer, and that the same appear on ALL copies of the software, database and documentation, including modifications that you make for internal use or for distribution. WordNet 3.0 Copyright 2006 by Princeton University. All rights reserved. THIS SOFTWARE AND DATABASE IS PROVIDED "AS IS" AND PRINCETON UNIVERSITY MAKES NO REPRESENTATIONS OR WARRANTIES, EXPRESS OR IMPLIED. BY WAY OF EXAMPLE, BUT NOT LIMITATION, PRINCETON UNIVERSITY MAKES NO REPRESENTATIONS OR WARRANTIES OF MERCHANT- ABILITY OR FITNESS FOR ANY PARTICULAR PURPOSE OR THAT THE USE OF THE LICENSED SOFTWARE, DATABASE OR DOCUMENTATION WILL NOT INFRINGE ANY THIRD PARTY PATENTS, COPYRIGHTS, TRADEMARKS OR OTHER RIGHTS. The name of Princeton University or Princeton may not be used in advertising or publicity pertaining to distribution of the software and/or database. Title to copyright in this software, database and any associated documentation shall at all times remain with Princeton University and LICENSEE agrees to preserve same.
