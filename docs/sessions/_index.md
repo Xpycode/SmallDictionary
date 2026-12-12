@@ -2,6 +2,7 @@
 
 | Date | Session | Focus |
 |------|---------|-------|
+| [2026-12-11](2026-12-11.md#resume-synonyms-and-origins-implementation-plan) | Synonyms and origins approved | Ran offline data trial (≈0.96 GB streamed): OpenThesaurus + OEWN synonyms 11 MB, en-Wiktionary origins 21 MB. User approved both (D-0010) and the mode-bar UI with Tab / Command-1/2/3. Next: make-plan. Committed and pushed on feature branch. |
 | [2026-12-11](2026-12-11.md#resume-synonyms-and-origins-data-trial) | Synonyms and origins next | Footer accepted; combined offline synonym/etymology data trial approved for later. Logged source choices and scope; user requested commit/push of current work. |
 | [2026-12-11](2026-12-11.md#resume-centered-shortcut-footer-trial) | Centered footer trial | Single-row translation hints implemented and clarified; adaptive height, 7 geometry tests, Debug build and Atlas passed. User review, typo acceptance and Settings Spaces recheck remain open. |
 | [2026-12-11](2026-12-11.md#resume-centered-shortcut-footer-next) | Footer hints next session | User confirmed Maine → romaine lettuce lookup; approved centered Return/Command-Return hints for translations, Return alone for suggestions. Logged only; implementation next. |

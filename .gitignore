@@ -24,3 +24,4 @@ DerivedData/
 
 # Local tool caches
 .fastembed_cache/
+__pycache__/

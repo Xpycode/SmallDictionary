@@ -32,6 +32,8 @@ Sources checked during discussion:
 - https://github.com/tatuylonen/wiktextract#etymologies — readable etymology extraction fields.
 - https://kaikki.org/dewiktionary/index.html — inherited Wiktionary licensing; verify exact snapshot notices.
 
+**Trial completed 2026-12-11** — [findings](trials/synonyms-origins-findings.md). User approved both features and
+German origins explained in English (D-0010). Next: UI proposal, then build-time data script. Runbook: [trials/synonyms-origins-trial.md](trials/synonyms-origins-trial.md).
 See [trial handoff](sessions/2026-12-11.md#resume-synonyms-and-origins-data-trial).
 
 ## Centered shortcut footer — implemented and validated
@@ -102,6 +104,7 @@ All v1 backlog items from the spec are now plan tasks (2.1 data pipeline, 2.2 ho
     Exact navigation and placement are not yet approved or implemented.
 - Data quality: investigate “health maintenance organization” → “Krankenkassa” (user flagged
   2026-12-11). Verify source/sense/regional usage before proposing a correction; separate from AF layout tasks.
+  Evidence 2026-12-11: OpenThesaurus lists `Krankenkassa (österr.)` — Austrian regional form, not a typo.
 - Multilingual results (2026-12-11, log only for later): optionally show translations in more
   than one target language together, with Preferences for enabled result languages and their
   display/priority order. Separate from interface language. Requires appropriate installed

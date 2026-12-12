@@ -107,3 +107,18 @@ snapshot/licence/attribution requirements and measured filtered data size. Sourc
 provisional until evaluated. The three-mode UI is a proposal, not an approved detailed layout.
 No thesaurus or etymology feature has been implemented. Source links and pickup scope live in TASKS.
 **Revisit when:** trial findings establish data usefulness and support a concrete UI proposal.
+
+## D-0010 — Add synonyms and origins with the trial-recommended sources (2026-12-11)
+**Context:** The D-0009 trial ([findings](trials/synonyms-origins-findings.md)) measured coverage,
+quality, licences and size for each candidate source on a 40-word sample.
+**Decision:** Add both features. German synonyms from OpenThesaurus (CC BY-SA 4.0 option); English
+synonyms and opposites from Open English WordNet 2024 (CC BY 4.0); origins for English and German
+words from English Wiktionary via Kaikki (CC BY-SA 4.0), so German origins are explained in English.
+Accept ≈ +32 MB app data (24 → ≈ 56 MB uncompressed, ≈ +13 MB compressed download).
+**Alternatives:** synonyms only (+11 MB) or origins only (+21 MB); German-edition Wiktionary for
+German-language explanations (unnumbered separate origins, duplicates, wrong fallbacks — deferred).
+**Consequences:** Build-time pipeline must apply the trial cleanup rules (etymology-tree cut,
+`[Term?]` removal, lemma fallback restricted to bundled headwords, WordNet sense cap + adjective
+`similar` links). Attribution for all three sources joins WikDict in About. Runtime stays offline.
+UI (Translations / Synonyms / Origins) still needs a proposal and user approval before implementation.
+**Revisit when:** a German-language origins mode is requested, or bundle size becomes a concern.
