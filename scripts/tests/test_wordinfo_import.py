@@ -177,11 +177,11 @@ class ImportTests(unittest.TestCase):
             patch("builtins.print"),
         ):
             with cli.CANDIDATE.open("wb") as stream:
-                stream.truncate(35_200_001)
+                stream.truncate(50_000_001)
             with self.assertRaisesRegex(SystemExit, "Bundle unchanged"):
                 cli.main()
             self.assertEqual(self.destination.read_bytes(), b"bundle")
-            self.assertEqual(cli.CANDIDATE.stat().st_size, 35_200_001)
+            self.assertEqual(cli.CANDIDATE.stat().st_size, 50_000_001)
             cli.CANDIDATE.write_bytes(b"smaller")
             cli.main()
             self.assertEqual(self.destination.read_bytes(), b"smaller")

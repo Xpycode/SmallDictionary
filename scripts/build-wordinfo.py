@@ -31,9 +31,9 @@ def main():
         size = CANDIDATE.stat().st_size
         packed = output.tell()
     print(f"{CANDIDATE}: sha256={digest} indexed={size} gzip={packed} bytes")
-    # Stop at 10% above either approximate trial estimate, retaining the candidate.
-    if size > 35_200_000 or packed > 14_300_000:
-        raise SystemExit("Material growth above +32 MB / +13 MB compressed. Bundle unchanged.")
+    # Approved 2026-12-12 limits for the complete indexed dataset and gzip.
+    if size > 50_000_000 or packed > 20_000_000:
+        raise SystemExit("Above approved +50 MB / +20 MB compressed. Bundle unchanged.")
     with tempfile.TemporaryDirectory(dir=BUNDLE.parent) as tmp:
         stage = Path(tmp) / BUNDLE.name
         shutil.copyfile(CANDIDATE, stage)
