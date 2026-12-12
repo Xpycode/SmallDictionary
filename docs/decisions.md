@@ -122,3 +122,22 @@ German-language explanations (unnumbered separate origins, duplicates, wrong fal
 `similar` links). Attribution for all three sources joins WikDict in About. Runtime stays offline.
 UI (Translations / Synonyms / Origins) still needs a proposal and user approval before implementation.
 **Revisit when:** a German-language origins mode is requested, or bundle size becomes a concern.
+
+## D-0011 — Key supplemental data by language and exact spelling (2026-12-12)
+**Context:** One folded lookup can return several spellings and both source languages.
+**Decision:** WordInfo v1 uses the language and NFC headword with binary comparison.
+Within each parent, positive integer positions identify groups, terms and origins.
+Shared German lists omit the current headword at read time without renumbering.
+**Alternatives:** Folded keys can mix distinct histories. Per-entry copies duplicate lists.
+**Consequences:** Normalize at import and Swift key creation. Preserve positions across filtering,
+order explicitly and scope selection IDs by their parents. Reassess storage after WI-2 measures it.
+
+## D-0012 — Retain complete indexed word data (2026-12-12)
+**Context:** D-0010 used a trial estimate. [Production-format measurements](trials/wordinfo-wave2.md)
+showed 41,467,904 additional bytes and 16,783,155 gzip bytes. The two candidates matched.
+**Decision:** The user approved the full content. Apply ceilings of 50 MB indexed and 20 MB
+gzip for this supplemental database. The approved rebuild matched the measured candidate.
+**Alternatives:** Removing glosses and similar terms would still add about 38 MB and weaken
+the agreed sense and adjective coverage.
+**Consequences:** Keep both databases offline. Fail promotion above either ceiling.
+The compressed database measurement is separate from the final package size.

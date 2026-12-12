@@ -6,9 +6,15 @@ TS-3 performance/native validation passed; TS-E1 user trial gates product accept
 [Spelling design](specs/offline-typo-suggestions.md) behavior/placement approved (UF-E2).
 Prior UI follow-up: 5/5 validated and accepted; UF-E1/AF-E1 complete. Historical E3 final icon open.
 
-## Next pickup — offline synonyms and etymology data trial
+## Accepted synonyms and origins
 
-User approved a combined data-quality trial on 2026-12-11, then explicitly requested logging only
+[Archived plan and validation](plans/2026-12-12-synonyms-origins.md#word-info-tasks) — 7/7 verified.
+WI-E1 passed on 2026-12-12. Return looks up a selection and Command-Return copies and closes.
+Change Return key in Settings to restore the previous mapping.
+
+## Historical offline synonyms and etymology data trial
+
+Historical request, superseded by D-0010 and the active plan. User approved a combined data-quality trial on 2026-12-11, then explicitly requested logging only
 for now. No downloads, prototype, data conversion or feature implementation started.
 
 - Evaluate **OpenThesaurus** for German synonyms and **Open English WordNet** for English synonyms.
@@ -36,7 +42,7 @@ Sources checked during discussion:
 German origins explained in English (D-0010). Next: UI proposal, then build-time data script. Runbook: [trials/synonyms-origins-trial.md](trials/synonyms-origins-trial.md).
 See [trial handoff](sessions/2026-12-11.md#resume-synonyms-and-origins-data-trial).
 
-## Centered shortcut footer — implemented and validated
+## Historical centered shortcut footer — original mapping
 
 Selected translations now show one centered horizontal row: **Return** Copy **selected word**
 and close; **Command-Return** Look up **selected word**. Suggestions retain Return alone.
@@ -77,7 +83,15 @@ next session. These four items are mapped to UF-1 (icons/keycap), UF-2 (spelling
 
 Next pickup: [Synonyms and origins data trial](sessions/2026-12-11.md#resume-synonyms-and-origins-data-trial).
 
-## Backlog (superseded by plan tasks)
+## Backlog
+
+- 2026-12-12 · Add Quit and Restart to SmallDictionary. Check LaunchAway and Aloft
+  for the existing controls and related actions to match. If Aloft is the reference
+  and LaunchAway lacks those actions, add them to LaunchAway too.
+- 2026-12-12 · Shorten long English synonym headings at a word boundary. The 120-character
+  importer limit leaves one bank sense ending in “centrif…”. [Evidence](trials/wordinfo-validation.md).
+
+### Historical backlog (superseded by plan tasks)
 All v1 backlog items from the spec are now plan tasks (2.1 data pipeline, 2.2 hotkey,
 2.3 panel, 3.1 lookup engine, 3.2 search UI, 3.3 settings/about, 4.1 integration,
 4.2 placeholder icon, 5.1 verification, 5.2 release pipeline).
