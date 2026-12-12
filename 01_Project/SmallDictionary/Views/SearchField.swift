@@ -11,7 +11,7 @@ final class PanelSearchField: NSTextField {
     /// Command-Comma action (opens Settings); owned by the representable.
     var onSettingsCommand: (() -> Void)?
     weak var modeModel: LookupViewModel?
-    var onLookupSelectedCommand: (() -> Void)?
+    var onCommandReturn: (() -> Void)?
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
@@ -19,7 +19,7 @@ final class PanelSearchField: NSTextField {
             return super.performKeyEquivalent(with: event)
         }
         if event.keyCode == 36 || event.keyCode == 76 {
-            onLookupSelectedCommand?()
+            onCommandReturn?()
             return true
         }
         if let key = event.charactersIgnoringModifiers, let number = Int(key),
@@ -66,7 +66,8 @@ struct SearchField: NSViewRepresentable {
     /// Arrow-key / Return callbacks for results-list navigation.
     var onMoveUp: () -> Void = {}
     var onMoveDown: () -> Void = {}
-    var onConfirm: () -> Void = {}
+    var onConfirm: (Bool) -> Void = { _ in }
+    var shortcutHelp: String = ""
     /// Command-Comma: opens Settings (same action as the gear).
     var onOpenSettings: () -> Void = {}
     var onEscape: () -> Void = {}
@@ -80,8 +81,8 @@ struct SearchField: NSViewRepresentable {
     func makeNSView(context: Context) -> NSTextField {
         let field = PanelSearchField()
         field.onSettingsCommand = { [onOpenSettings] in onOpenSettings() }
-        field.onLookupSelectedCommand = { [weak viewModel] in viewModel?.lookUpSelectedWord() }
-        field.toolTip = "Return: confirm selection. Command-Return: look up the selected word."
+        field.onCommandReturn = { [onConfirm] in onConfirm(true) }
+        field.toolTip = shortcutHelp
         field.placeholderString = "Look up a word…"
         // Flat launcher look: no bezel, no fill, no focus ring — the panel's
         // own surface is the field's background.
@@ -102,10 +103,11 @@ struct SearchField: NSViewRepresentable {
         context.coordinator.onMoveUp = onMoveUp
         context.coordinator.onMoveDown = onMoveDown
         context.coordinator.onConfirm = onConfirm
+        field.toolTip = shortcutHelp
         context.coordinator.onEscape = onEscape
         (field as? PanelSearchField)?.modeModel = viewModel
         (field as? PanelSearchField)?.onSettingsCommand = { [onOpenSettings] in onOpenSettings() }
-        (field as? PanelSearchField)?.onLookupSelectedCommand = { [weak viewModel] in viewModel?.lookUpSelectedWord() }
+        (field as? PanelSearchField)?.onCommandReturn = { [onConfirm] in onConfirm(true) }
         sync(query: viewModel.query, into: field)
         keepFieldFocused(field)
     }
@@ -148,7 +150,7 @@ struct SearchField: NSViewRepresentable {
         var viewModel: LookupViewModel?
         var onMoveUp: (() -> Void)?
         var onMoveDown: (() -> Void)?
-        var onConfirm: (() -> Void)?
+        var onConfirm: ((Bool) -> Void)?
         var onEscape: (() -> Void)?
 
         init(viewModel: LookupViewModel?) {
@@ -185,11 +187,8 @@ struct SearchField: NSViewRepresentable {
                 onMoveUp?()
                 return true
             case #selector(NSResponder.insertNewline(_:)):
-                if NSApp.currentEvent?.modifierFlags.intersection([.command, .option, .control, .shift]) == .command {
-                    viewModel?.lookUpSelectedWord()
-                } else {
-                    onConfirm?()
-                }
+                let modifiers = NSApp.currentEvent?.modifierFlags.intersection([.command, .option, .control, .shift])
+                onConfirm?(modifiers == .command)
                 return true
             case #selector(NSResponder.selectAll(_:)):
                 // Belt-and-braces with PanelSearchField.performKeyEquivalent:

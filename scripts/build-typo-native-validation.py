@@ -18,6 +18,7 @@ source_root = root / '01_Project/SmallDictionary'
 paths = [source_root / path for path in [
     'Services/DictionaryModels.swift', 'Services/DictionaryStore.swift',
     'Services/Fold.swift', 'Services/SpellingSuggestions.swift',
+    'Services/WordInfo.swift', 'Views/ModeBar.swift', 'Model/AppSettings.swift',
     'ViewModels/LookupViewModel.swift', 'Views/LookupPresentation.swift',
     'Views/PanelPresentation.swift', 'Views/PanelRootView.swift',
     'Views/ResultsList.swift', 'Views/SuggestionList.swift',

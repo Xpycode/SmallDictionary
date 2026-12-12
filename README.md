@@ -17,8 +17,9 @@ without a network connection.
 - **Ranked results.** Exact matches first, then words that start with your text, then words that
   contain it.
 - **Forgiving spelling.** Case and accents are ignored, and `strasse` finds *Straße*.
-- **Copy and go.** Click a translation to copy it, or pick a row with the arrow keys and press
-  Return.
+- **Follow or copy a word.** Select a translation or synonym with the arrow keys. Press Return
+  to look it up or Command-Return to copy it and close the panel. To swap these shortcuts,
+  open Settings with Command-Comma and change **Return key**.
 - **Fully offline.** About 275,000 entries from WikDict are bundled. The app makes no network
   connections at all.
 

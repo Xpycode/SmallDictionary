@@ -21,7 +21,7 @@ import SwiftUI
 struct PanelRootView: View {
 
     let viewModel: LookupViewModel
-    let onConfirm: () -> Void
+    let onConfirm: (Bool) -> Void
     let onEscape: () -> Void
     let onOpenSettings: () -> Void
     /// Reports the content's desired panel height (Spotlight-style resizing).
@@ -29,7 +29,7 @@ struct PanelRootView: View {
 
     init(
         viewModel: LookupViewModel = LookupViewModel(store: DictionaryStore()),
-        onConfirm: @escaping () -> Void = {},
+        onConfirm: @escaping (Bool) -> Void = { _ in },
         onEscape: @escaping () -> Void = {},
         onOpenSettings: @escaping () -> Void = {},
         onHeightChange: @escaping (CGFloat) -> Void = { _ in }
@@ -119,14 +119,14 @@ struct PanelRootView: View {
                                 if case .copyAndLookUp(let word) = viewModel.footerAction {
                                     HStack(alignment: .firstTextBaseline, spacing: 7) {
                                         shortcutKeycap("Command-Return")
-                                        (Text("Look up ") + Text(word).bold())
+                                        actionText(returnAction.alternate, word: word)
                                             .fixedSize(horizontal: false, vertical: true)
                                     }
                                 }
                             }
                                 .multilineTextAlignment(.center)
                                 .font(.system(size: 11))
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(colorScheme == .dark ? Color.primary.opacity(0.88) : Color.secondary)
                                 // Keep both hints in one row even on unusually narrow screens.
                                 // Horizontal scrolling preserves readable text below this width.
                                 .frame(width: max(540, contentWidth - 52))
@@ -177,13 +177,23 @@ struct PanelRootView: View {
     private func shortcutKeycap(_ title: String) -> some View {
         Text(title)
             .fontWeight(.medium)
+            .foregroundStyle(colorScheme == .dark ? Color.primary : Color.secondary)
             .padding(.horizontal, 6)
             .padding(.vertical, 3)
             .background {
                 RoundedRectangle(cornerRadius: 3)
-                    .fill(Color.black.opacity(colorScheme == .dark ? 0.22 : 0.07))
+                    .fill(colorScheme == .dark ? Color.white.opacity(0.17) : Color.black.opacity(0.07))
             }
             .fixedSize()
+    }
+
+    private var returnAction: ReturnAction { AppSettings.shared.returnAction }
+
+    private func actionText(_ action: ReturnAction, word: String) -> Text {
+        switch action {
+        case .lookUp: Text("Look up ") + Text(word).bold()
+        case .copy: Text("Copy ") + Text(word).bold() + Text(" and close")
+        }
     }
 
     private var footerText: Text {
@@ -191,7 +201,7 @@ struct PanelRootView: View {
         case .lookUpSuggestion(let word): Text("Look up ") + Text(word).bold()
         case .selectSuggestion: Text("Use arrow keys to select a suggestion")
         case .close: Text("Close panel")
-        case .copyAndLookUp(let word): Text("Copy ") + Text(word).bold() + Text(" and close")
+        case .copyAndLookUp(let word): actionText(returnAction, word: word)
         }
     }
 
@@ -200,7 +210,10 @@ struct PanelRootView: View {
         case .lookUpSuggestion(let word): "Return to look up \(word)"
         case .selectSuggestion: "Use arrow keys to select a suggestion"
         case .close: "Return to close panel"
-        case .copyAndLookUp(let word): "Return to copy \(word) and close. Command-Return to look up \(word)"
+        case .copyAndLookUp(let word):
+            returnAction == .lookUp
+                ? "Return to look up \(word). Command-Return to copy \(word) and close"
+                : "Return to copy \(word) and close. Command-Return to look up \(word)"
         }
     }
 
@@ -221,6 +234,7 @@ struct PanelRootView: View {
                 onMoveUp: { viewModel.moveSelectionUp() },
                 onMoveDown: { viewModel.moveSelectionDown() },
                 onConfirm: onConfirm,
+                shortcutHelp: footerAccessibilityLabel,
                 onOpenSettings: onOpenSettings,
                 onEscape: onEscape
             )

@@ -25,6 +25,16 @@ final class AppSettingsTests: XCTestCase {
     /// `AppPreferences` test suites do; they never collide with the live profile.
     private lazy var defaults: UserDefaults = UserDefaults(suiteName: suiteName)!
 
+    func testReturnActionDefaultsToLookupAndPersistsIndependently() {
+        let settings = AppSettings(defaults: defaults)
+        XCTAssertEqual(settings.returnAction, .lookUp)
+        settings.onHotKeyChange = { _ in XCTFail("Should not register a hotkey") }
+        settings.returnAction = .copy
+        XCTAssertEqual(AppSettings(defaults: defaults).returnAction, .copy)
+        settings.returnAction = .lookUp
+        XCTAssertEqual(AppSettings(defaults: defaults).returnAction, .lookUp)
+    }
+
     // MARK: - Defaults
 
     func testInit_emptyDefaults_yieldsOptionSpaceDefault() {

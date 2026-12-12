@@ -11,6 +11,13 @@ extension LookupResult: Identifiable {
     var id: String { "\(lang.rawValue)/\(headword)" }
 }
 
+enum ReturnAction: String, CaseIterable {
+    case lookUp, copy
+
+    var alternate: Self { self == .lookUp ? .copy : .lookUp }
+    var title: String { self == .lookUp ? "Look up" : "Copy and close" }
+}
+
 // MARK: - LookupViewModel
 
 /// View model for the lookup panel: owns the query text, the debounced search
@@ -313,20 +320,24 @@ final class LookupViewModel {
         case lookupStarted
         case copiedAndDismiss
         case dismiss
+        case ignored
         case copyFailed
     }
 
     /// The single Return decision consumed by AppDelegate and deterministic tests.
-    func confirmAction() -> ConfirmationOutcome {
+    func confirmAction(command: Bool = false, returnAction: ReturnAction = .lookUp) -> ConfirmationOutcome {
         if selectionLookupPending { return .lookupStarted }
         if let suggestion = selectedSuggestion {
             return activateSuggestion(suggestion.id, generation: suggestionGeneration) ? .lookupStarted : .dismiss
         }
-        guard selectedTarget != nil else { return .dismiss }
+        guard selectedTarget != nil else { return command ? .ignored : .dismiss }
+        if (command ? returnAction.alternate : returnAction) == .lookUp {
+            return lookUpSelectedWord() ? .lookupStarted : .ignored
+        }
         return confirmSelection() ? .copiedAndDismiss : .copyFailed
     }
 
-    /// Command-Return follows the selected visible word without copying or closing.
+    /// Follows the selected visible word without copying or closing.
     @discardableResult
     func lookUpSelectedWord() -> Bool {
         guard !selectionLookupPending else { return false }

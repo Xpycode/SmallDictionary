@@ -48,12 +48,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let heightRelay = PanelHeightRelay()
         let controller = LookupPanelController(content: PanelRootView(
             viewModel: viewModel,
-            onConfirm: { [weak self] in
+            onConfirm: { [weak self] command in
                 guard let self else { return }
-                switch self.viewModel.confirmAction() {
+                switch self.viewModel.confirmAction(command: command, returnAction: AppSettings.shared.returnAction) {
                 case .copiedAndDismiss, .dismiss:
                     self.panelController.dismiss()
-                case .lookupStarted, .copyFailed:
+                case .lookupStarted, .copyFailed, .ignored:
                     break
                 }
             },

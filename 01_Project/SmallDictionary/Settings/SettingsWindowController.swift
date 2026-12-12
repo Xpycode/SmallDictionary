@@ -95,7 +95,7 @@ final class SettingsWindowController: NSObject {
 
     private func makeWindow() -> SettingsWindow {
         let window = SettingsWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 520, height: 460),
+            contentRect: NSRect(x: 0, y: 0, width: 520, height: 510),
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
             backing: .buffered,
             defer: false
@@ -110,7 +110,7 @@ final class SettingsWindowController: NSObject {
         window.isReleasedWhenClosed = false
         // Mirrors the SwiftUI minimum in SettingsView so the window and its
         // content never fight over the smallest legal size.
-        window.minSize = NSSize(width: 480, height: 420)
+        window.contentMinSize = NSSize(width: 480, height: 470)
 
         let hostingView = NSHostingView(rootView: SettingsView())
         // Track the window as it resizes so the SwiftUI content fills the frame.

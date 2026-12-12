@@ -111,9 +111,9 @@ final class HarnessDelegate: NSObject, NSApplicationDelegate {
             styleMask: [.titled, .closable], backing: .buffered, defer: false)
         window.title = "Typo Native Validation — \(scenario)"
         window.isReleasedWhenClosed = false
-        let root = PanelRootView(viewModel: model, onConfirm: { [weak window] in
-            switch model.confirmAction() {
-            case .lookupStarted, .copyFailed: break
+        let root = PanelRootView(viewModel: model, onConfirm: { [weak window] command in
+            switch model.confirmAction(command: command, returnAction: AppSettings.shared.returnAction) {
+            case .lookupStarted, .copyFailed, .ignored: break
             case .copiedAndDismiss, .dismiss:
                 model.panelDidHide()
                 window?.orderOut(nil)

@@ -37,6 +37,7 @@ struct HotKeyBinding: Equatable, Sendable {
 // MARK: - UserDefaults keys
 
 private enum SettingsKey {
+    static let returnAction = "returnAction"
     static let hotKeyCode      = "hotKeyCode"
     static let hotKeyModifiers = "hotKeyModifiers"
 }
@@ -52,6 +53,10 @@ final class AppSettings {
     static let shared = AppSettings()
 
     // MARK: - Stored state
+
+    var returnAction: ReturnAction {
+        didSet { defaults.set(returnAction.rawValue, forKey: SettingsKey.returnAction) }
+    }
 
     var hotKeyBinding: HotKeyBinding {
         didSet {
@@ -75,6 +80,8 @@ final class AppSettings {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        returnAction = defaults.string(forKey: SettingsKey.returnAction)
+            .flatMap(ReturnAction.init(rawValue:)) ?? .lookUp
         self.hotKeyBinding = Self.load(from: defaults)
     }
 

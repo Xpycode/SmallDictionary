@@ -18,6 +18,14 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 20) {
             shortcutSection
 
+            HStack(spacing: 10) {
+                Text("Return key")
+                ReturnActionMenu(selection: AppSettings.shared.returnAction)
+                Text("Command-Return: \(AppSettings.shared.returnAction.alternate.title)")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
             Divider()
 
             AboutView()
@@ -26,7 +34,7 @@ struct SettingsView: View {
         }
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .frame(minWidth: 480, minHeight: 420)
+        .frame(minWidth: 480, minHeight: 470)
     }
 
     // MARK: - Shortcut section
@@ -100,4 +108,32 @@ private struct AppKitButton: NSViewRepresentable {
 #Preview {
     SettingsView()
         .frame(width: 520, height: 460)
+}
+
+private struct ReturnActionMenu: NSViewRepresentable {
+    let selection: ReturnAction
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeNSView(context: Context) -> NSPopUpButton {
+        let menu = NSPopUpButton(frame: .zero, pullsDown: false)
+        menu.addItems(withTitles: ReturnAction.allCases.map(\.title))
+        menu.setAccessibilityLabel("Return key")
+        menu.target = context.coordinator
+        menu.action = #selector(Coordinator.choose(_:))
+        return menu
+    }
+
+    func updateNSView(_ menu: NSPopUpButton, context: Context) {
+        menu.selectItem(withTitle: selection.title)
+    }
+
+    @MainActor
+    final class Coordinator: NSObject {
+        @objc func choose(_ menu: NSPopUpButton) {
+            let actions = ReturnAction.allCases
+            guard actions.indices.contains(menu.indexOfSelectedItem) else { return }
+            AppSettings.shared.returnAction = actions[menu.indexOfSelectedItem]
+        }
+    }
 }

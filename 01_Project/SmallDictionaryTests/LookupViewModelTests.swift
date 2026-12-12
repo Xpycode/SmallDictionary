@@ -171,7 +171,7 @@ final class LookupViewModelTests: XCTestCase {
             XCTAssertTrue(model.selectMode(.synonyms))
             if word == "outside" { model.moveSelectionDown() }
             XCTAssertEqual(model.footerAction, .copyAndLookUp(word))
-            XCTAssertEqual(model.confirmAction(), .copiedAndDismiss)
+            XCTAssertEqual(model.confirmAction(command: true), .copiedAndDismiss)
             XCTAssertEqual(model.lastCopied?.termID, model.selectedTargetID)
             XCTAssertEqual(board.string(forType: .string), word)
             let count = board.changeCount
@@ -267,6 +267,29 @@ final class LookupViewModelTests: XCTestCase {
         XCTAssertFalse(empty.presentation.showsModeBar)
     }
 
+    func testReturnMappingForTranslationsAndSynonyms() async throws {
+        for action in ReturnAction.allCases {
+            for synonyms in [false, true] {
+                let board = NSPasteboard.withUniqueName()
+                defer { board.releaseGlobally() }
+                let model = try infoModel(InfoFake(), board: board)
+                model.query = "haus"
+                await model.searchTask?.value
+                await model.wordInfoTask?.value
+                if synonyms { XCTAssertTrue(model.selectMode(.synonyms)) }
+                let word = try XCTUnwrap(model.selectedTarget?.text)
+                XCTAssertEqual(model.confirmAction(command: action == .lookUp, returnAction: action), .copiedAndDismiss)
+                XCTAssertEqual(board.string(forType: .string), word)
+                let count = board.changeCount
+                XCTAssertEqual(model.confirmAction(command: action == .copy, returnAction: action), .lookupStarted)
+                XCTAssertEqual(model.query, word)
+                XCTAssertEqual(board.changeCount, count)
+                await model.searchTask?.value
+                await model.wordInfoTask?.value
+            }
+        }
+    }
+
     func testLookUpSelectedTranslationStartsLookupWithoutCopyAndKeepsReturnOpen() async throws {
         let board = NSPasteboard.withUniqueName()
         board.setString("untouched", forType: .string)
@@ -354,7 +377,7 @@ final class LookupViewModelTests: XCTestCase {
         XCTAssertEqual(pasteboard.string(forType: .string), "untouched")
         await runSearch(on: model, sleeper: sleeper)
         XCTAssertEqual(model.phase, .results)
-        XCTAssertEqual(model.confirmAction(), .copiedAndDismiss)
+        XCTAssertEqual(model.confirmAction(command: true), .copiedAndDismiss)
         XCTAssertEqual(pasteboard.string(forType: .string), model.selectedTarget?.text)
         await sleeper.waitForRequests(1)
         model.panelDidHide()
