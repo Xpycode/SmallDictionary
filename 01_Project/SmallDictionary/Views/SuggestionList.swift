@@ -26,7 +26,7 @@ struct SuggestionList: NSViewRepresentable {
                                 height: PanelPresentation.suggestionHeight(count: suggestions.count))
         let heading = NSTextField(labelWithString: "Did you mean?")
         heading.font = .systemFont(ofSize: 12, weight: .semibold)
-        heading.textColor = .secondaryLabelColor
+        heading.textColor = PanelPalette.secondary
         heading.frame = CGRect(x: 24, y: 3, width: max(1, width - 48), height: 22)
         document.addSubview(heading)
         for (index, suggestion) in suggestions.enumerated() {
@@ -66,13 +66,13 @@ private final class SuggestionAction: NSButton {
     @objc private func activate() { onActivate?() }
     override func draw(_ dirtyRect: NSRect) {
         if selected {
-            NSColor.controlAccentColor.withAlphaComponent(0.18).setFill()
+            PanelPalette.selection.setFill()
             NSBezierPath(roundedRect: bounds, xRadius: 8, yRadius: 8).fill()
         }
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineBreakMode = .byTruncatingTail
         let text = NSAttributedString(string: title, attributes: [
-            .font: NSFont.systemFont(ofSize: 14), .foregroundColor: NSColor.labelColor,
+            .font: NSFont.systemFont(ofSize: 14), .foregroundColor: PanelPalette.ink,
             .paragraphStyle: paragraph
         ])
         let textHeight = ceil(text.size().height)

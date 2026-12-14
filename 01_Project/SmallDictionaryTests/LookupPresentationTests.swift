@@ -6,6 +6,26 @@ final class LookupPresentationTests: XCTestCase {
         LookupResult(lang: language, headword: word, translations: translations, maxScore: nil, relImportance: nil)
     }
 
+    func testRegionalAlternativesKeepOtherSensesAndAvoidDuplicates() {
+        XCTAssertEqual(GermanUsage.ordered(["Krankenkassa"]), ["Krankenkasse", "Krankenkassa"])
+        XCTAssertEqual(GermanUsage.ordered(["one", "Velo", "Fahrrad", "two"]),
+                       ["one", "Fahrrad", "Velo", "two"])
+        let words = ["Aprikose", "Marille", "Aprikosenbaum", "Marillenbaum"]
+        XCTAssertEqual(GermanUsage.ordered(words), words)
+    }
+
+    func testRegionsAreDisplayOnlyOnGermanSide() {
+        let english = result("health maintenance organization", .english, ["Krankenkasse", "Krankenkassa"])
+        let german = result("Velo", .german, ["bicycle"])
+        let page = LookupPresentation(query: "health", results: [english, german])
+        XCTAssertEqual(page.selectableTargets.map(\.displayText), ["Krankenkasse", "Krankenkassa (Austria)", "bicycle"])
+        XCTAssertEqual(page.selectableTargets[1].text, "Krankenkassa")
+        XCTAssertEqual(page.headwords[1].displayText, "Velo (Switzerland)")
+        XCTAssertEqual(page.headwords[1].text, "Velo")
+        let unrelated = result("Velo", .english, ["Velodrom"])
+        XCTAssertEqual(LookupPresentation(query: "Velo", results: [unrelated]).headwords.first?.displayText, "Velo")
+    }
+
     func testExactGroupingKeepsBothDirectionsAndStoreOrderingWithinSections() {
         let german = result("Gift", .german, ["poison", "venom"])
         let english = result("gift", .english, ["Geschenk"])

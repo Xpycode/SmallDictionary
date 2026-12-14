@@ -7,14 +7,20 @@ struct LookupPresentation: Equatable, Sendable {
     }
 
     enum TargetID: Hashable, Sendable {
+        case headword(resultID: String, generation: UInt64)
         case translation(resultID: String, index: Int?, generation: UInt64)
         case term(key: WordInfo.Key, group: Int, occurrence: Int, generation: UInt64)
 
         var resultID: String {
             switch self {
-            case .translation(let id, _, _): id
+            case .headword(let id, _), .translation(let id, _, _): id
             case .term(let key, _, _, _): "\(key.language.rawValue)/\(key.headword)"
             }
+        }
+
+        var isHeadword: Bool {
+            if case .headword = self { return true }
+            return false
         }
 
         var translationIndex: Int? {
@@ -26,6 +32,14 @@ struct LookupPresentation: Equatable, Sendable {
     struct Target: Identifiable, Equatable, Sendable {
         let id: TargetID
         let text: String
+        var region: String? = nil
+
+        /// Keep usage labels out of the copy, lookup and identity paths.
+        var displayText: String {
+            let word = region.map { "\(text) (\($0))" } ?? text
+            return isHeadwordFallback ? "\(word) (headword; no translation)" : word
+        }
+
         var isHeadwordFallback: Bool {
             if case .translation(_, nil, _) = id { return true }
             return false
@@ -34,16 +48,21 @@ struct LookupPresentation: Equatable, Sendable {
 
     struct Entry: Identifiable, Equatable, Sendable {
         let result: LookupResult
+        let headword: Target
         let targets: [Target]
         var id: String { result.id }
 
         init(result: LookupResult, generation: UInt64) {
             self.result = result
+            let region = result.lang == .german ? GermanUsage.region(for: result.headword) : nil
+            headword = Target(id: .headword(resultID: result.id, generation: generation),
+                              text: result.headword, region: region)
             if result.translations.isEmpty {
-                targets = [Target(id: .translation(resultID: result.id, index: nil, generation: generation), text: result.headword)]
+                targets = [Target(id: .translation(resultID: result.id, index: nil, generation: generation), text: result.headword, region: region)]
             } else {
                 targets = result.translations.enumerated().map { index, text in
-                    Target(id: .translation(resultID: result.id, index: index, generation: generation), text: text)
+                    Target(id: .translation(resultID: result.id, index: index, generation: generation),
+                           text: text, region: result.lang == .english ? GermanUsage.region(for: text) : nil)
                 }
             }
         }
@@ -53,6 +72,7 @@ struct LookupPresentation: Equatable, Sendable {
     let exactEntries: [Entry]
     let relatedEntries: [Entry]
     let generation: UInt64
+    let headwords: [Target]
     private let translationTargets: [Target]
     private(set) var mode: Mode = .translations
 
@@ -79,6 +99,10 @@ struct LookupPresentation: Equatable, Sendable {
         var seen = Set<WordInfo.Key>()
         return exactEntries.map { WordInfo.Key(language: $0.result.lang, headword: $0.result.headword) }
             .filter { seen.insert($0).inserted }
+    }
+
+    func column(for id: TargetID?) -> [Target] {
+        mode == .translations && id?.isHeadword == true ? headwords : selectableTargets
     }
 
     var selectableTargets: [Target] {
@@ -129,7 +153,9 @@ struct LookupPresentation: Equatable, Sendable {
         let entries = results.map { Entry(result: $0, generation: generation) }
         exactEntries = entries.filter { variants.contains(Fold.fold($0.result.headword)) }
         relatedEntries = entries.filter { !variants.contains(Fold.fold($0.result.headword)) }
-        translationTargets = (exactEntries + relatedEntries).flatMap(\.targets)
+        let ordered = exactEntries + relatedEntries
+        headwords = ordered.map(\.headword)
+        translationTargets = ordered.flatMap(\.targets)
     }
 
     /// Nil suppresses the heading entirely when there are no related entries.

@@ -9,11 +9,29 @@ final class PanelPresentationTests: XCTestCase {
         LookupResult(lang: lang, headword: word, translations: translations, maxScore: nil, relImportance: nil)
     }
 
+    func testBookSpineAndSelectionInBothAppearances() throws {
+        for name in [NSAppearance.Name.aqua, .darkAqua] {
+            let appearance = try XCTUnwrap(NSAppearance(named: name))
+            appearance.performAsCurrentDrawingAppearance {
+                guard let paper = PanelPalette.paper.usingColorSpace(.sRGB),
+                      let accent = PanelPalette.accent.usingColorSpace(.sRGB),
+                      let selection = PanelPalette.selection.usingColorSpace(.sRGB) else {
+                    return XCTFail("Panel colors must resolve in sRGB")
+                }
+                XCTAssertEqual(paper.redComponent, name == .aqua ? 0.98 : 0.15, accuracy: 0.01)
+                XCTAssertEqual(accent.redComponent, name == .aqua ? 0.53 : 0.95, accuracy: 0.01)
+                XCTAssertEqual(selection.redComponent, accent.redComponent, accuracy: 0.01)
+                XCTAssertEqual(selection.alphaComponent, 0.19, accuracy: 0.01)
+            }
+        }
+    }
+
     func testIdleAndEmptyPagesCollapse() {
-        XCTAssertEqual(PanelPresentation.contentHeight(phase: .idle, presentation: .empty), 56)
-        XCTAssertEqual(PanelPresentation.contentHeight(phase: .results, presentation: .empty), 56)
-        XCTAssertEqual(PanelPresentation.contentHeight(phase: .noMatch, presentation: .empty), 109)
-        XCTAssertEqual(PanelPresentation.contentHeight(phase: .databaseUnavailable(reason: "test"), presentation: .empty), 165)
+        XCTAssertEqual(PanelPresentation.panelWidth, 608)
+        XCTAssertEqual(PanelPresentation.contentHeight(phase: .idle, presentation: .empty), 68)
+        XCTAssertEqual(PanelPresentation.contentHeight(phase: .results, presentation: .empty), 68)
+        XCTAssertEqual(PanelPresentation.contentHeight(phase: .noMatch, presentation: .empty), 121)
+        XCTAssertEqual(PanelPresentation.contentHeight(phase: .databaseUnavailable(reason: "test"), presentation: .empty), 177)
     }
 
     func testSuggestionsAddOnlyTheirRowsAndFooterToNoMatch() {
@@ -25,7 +43,7 @@ final class PanelPresentationTests: XCTestCase {
                 + PanelPresentation.dividerHeight + PanelPresentation.footerHeight)
             XCTAssertLessThan(height, PanelPresentation.maxPanelHeight)
         }
-        XCTAssertEqual(PanelPresentation.contentHeight(phase: .idle, presentation: .empty, suggestionCount: 3), 56)
+        XCTAssertEqual(PanelPresentation.contentHeight(phase: .idle, presentation: .empty, suggestionCount: 3), 68)
     }
 
     func testEveryTranslationHasNonoverlappingFullWidthMeasuredAnchor() {
@@ -33,8 +51,14 @@ final class PanelPresentationTests: XCTestCase {
             result("maintenance", ["Instandhaltung", "Wartung", "Unterhalt"]),
             result("maintenance costs", ["Wartungskosten", "Unterhaltskosten"])
         ])
-        let layout = PanelPresentation.layout(page, width: 640)
+        let layout = PanelPresentation.layout(page, width: PanelPresentation.panelWidth)
         XCTAssertEqual(layout.targets.map(\.target.id), page.selectableTargets.map(\.id))
+        XCTAssertEqual(layout.headwords.map(\.target), page.headwords)
+        for word in layout.headwords {
+            XCTAssertTrue(word.frame.contains(word.textFrame))
+            XCTAssertFalse(layout.targets.contains { $0.frame.intersects(word.frame) })
+            XCTAssertFalse(layout.labels.contains { $0.frame.intersects(word.frame) })
+        }
         for (index, item) in layout.targets.enumerated() {
             XCTAssertTrue(item.frame.contains(item.textFrame))
             XCTAssertEqual(item.textFrame.width, item.frame.width - 24)
@@ -48,21 +72,42 @@ final class PanelPresentationTests: XCTestCase {
     func testLongTranslationsAndHeadwordsGrowWithoutLineLimit() throws {
         let long = String(repeating: "Donaudampfschifffahrt ", count: 40)
         let page = LookupPresentation(query: "word", results: [result("word", [long]), result(long, [long])])
-        let wide = PanelPresentation.layout(page, width: 640)
+        let wide = PanelPresentation.layout(page, width: PanelPresentation.panelWidth)
         let narrow = PanelPresentation.layout(page, width: 400)
         XCTAssertGreaterThan(wide.targets[0].textFrame.height, 100)
         XCTAssertGreaterThan(narrow.height, wide.height)
         XCTAssertGreaterThan(narrow.targets[0].textFrame.height, wide.targets[0].textFrame.height)
-        let longSource = wide.labels.first { $0.text == long }
+        let longSource = wide.headwords.first { $0.target.text == long }
         XCTAssertGreaterThan(try XCTUnwrap(longSource).frame.height, 100)
         XCTAssertEqual(PanelPresentation.contentHeight(phase: .results, presentation: page), PanelPresentation.maxPanelHeight)
+    }
+
+    func testRelatedColumnSelectionAndFirstLineAlignment() throws {
+        let page = LookupPresentation(query: "mainten", results: [
+            result("maintenance", ["Instandhaltung", "Wartung", "Unterhalt"]),
+            result("health maintenance organization", ["Krankenkasse", "Krankenkassa"]),
+            result("low maintenance", ["wartungsarm"])
+        ])
+        for width in [PanelPresentation.panelWidth, 340] {
+            let layout = PanelPresentation.layout(page, width: width)
+            for word in layout.headwords {
+                let first = try XCTUnwrap(layout.targets.first { $0.target.id.resultID == word.target.id.resultID })
+                XCTAssertEqual(word.size, first.size)
+                XCTAssertEqual(word.frame.minY, first.frame.minY)
+                XCTAssertEqual(word.textFrame.minY, first.textFrame.minY)
+                XCTAssertLessThan(word.frame.maxX, first.frame.minX)
+                if width == PanelPresentation.panelWidth {
+                    XCTAssertEqual(word.frame.height, first.frame.height)
+                }
+            }
+        }
     }
 
     func testRelatedColumnsAlignAndMixedDirectionsAreLabeled() {
         let page = LookupPresentation(query: "no exact", results: [
             result("short", ["kurz"]), result("a considerably longer phrase", ["eine Phrase"], lang: .german)
         ])
-        let layout = PanelPresentation.layout(page, width: 640)
+        let layout = PanelPresentation.layout(page, width: PanelPresentation.panelWidth)
         XCTAssertEqual(layout.targets[0].frame.minX, layout.targets[1].frame.minX)
         XCTAssertTrue(layout.labels.contains { $0.text == "Matches" })
         XCTAssertFalse(layout.labels.contains { $0.text == "EXACT MATCH" })
@@ -72,16 +117,16 @@ final class PanelPresentationTests: XCTestCase {
 
     func testFallbackRemainsMeasurableAndShortPageHeightIncludesFooter() {
         let page = LookupPresentation(query: "word", results: [result("word", [])])
-        let layout = PanelPresentation.layout(page, width: 640)
+        let layout = PanelPresentation.layout(page, width: PanelPresentation.panelWidth)
         XCTAssertEqual(layout.targets.count, 1)
         XCTAssertTrue(layout.targets[0].target.isHeadwordFallback)
         XCTAssertEqual(PanelPresentation.contentHeight(phase: .results, presentation: page),
-                       56 + 1 + layout.height + 1 + PanelPresentation.footerHeight)
+                       68 + 1 + layout.height + 1 + PanelPresentation.footerHeight)
     }
 
     func testManyTargetsCapPanelButRemainInScrollableDocument() {
         let page = LookupPresentation(query: "word", results: (0..<50).map { result("word \($0)", ["one", "two", "three"]) })
-        let layout = PanelPresentation.layout(page, width: 640)
+        let layout = PanelPresentation.layout(page, width: PanelPresentation.panelWidth)
         XCTAssertEqual(layout.targets.count, 150)
         XCTAssertGreaterThan(layout.height, PanelPresentation.maxPanelHeight)
         XCTAssertEqual(PanelPresentation.contentHeight(phase: .results, presentation: page), 640)
@@ -124,16 +169,16 @@ final class PanelPresentationTests: XCTestCase {
         XCTAssertEqual(PanelPresentation.contentHeight(phase: .results, presentation: page),
                        before + PanelPresentation.modeBarHeight)
         page.selectMode(.origins)
-        let layout = PanelPresentation.layout(page, width: 640)
+        let layout = PanelPresentation.layout(page, width: PanelPresentation.panelWidth)
         XCTAssertTrue(layout.targets.isEmpty)
         XCTAssertEqual(PanelPresentation.contentHeight(phase: .results, presentation: page, footerHeight: 60),
-                       56 + 2 + PanelPresentation.modeBarHeight + layout.height + 60)
+                       68 + 2 + PanelPresentation.modeBarHeight + layout.height + 60)
     }
 
     func testTermFlowWrapsAndPreservesOrderedTargetsAndLabels() throws {
         var page = infoPage()
         page.selectMode(.synonyms)
-        let wide = PanelPresentation.layout(page, width: 640)
+        let wide = PanelPresentation.layout(page, width: PanelPresentation.panelWidth)
         let narrow = PanelPresentation.layout(page, width: 200)
         XCTAssertEqual(wide.targets[0].frame.minY, wide.targets[1].frame.minY)
         XCTAssertGreaterThan(narrow.targets[1].frame.minY, narrow.targets[0].frame.minY)
@@ -158,7 +203,7 @@ final class PanelPresentationTests: XCTestCase {
         var page = infoPage()
         page.selectMode(.origins)
         let narrow = PanelPresentation.layout(page, width: 240)
-        XCTAssertGreaterThan(narrow.height, PanelPresentation.layout(page, width: 640).height)
+        XCTAssertGreaterThan(narrow.height, PanelPresentation.layout(page, width: PanelPresentation.panelWidth).height)
         XCTAssertEqual(PanelPresentation.contentHeight(phase: .results, presentation: page, width: 240), 640)
         XCTAssertEqual(narrow.labels.map(\.text), [
             "Origin of Bank · German", "1", page.originSections[0].origins[0].text, "2", "Unknown.",

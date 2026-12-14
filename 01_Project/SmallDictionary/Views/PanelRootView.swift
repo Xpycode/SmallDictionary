@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Content of the lookup panel: one flat launcher search bar on top (glyph +
+/// Content of the lookup panel: one book spine and search row (icon +
 /// large borderless field + small gear), and below it — only when there is
 /// something to show — a divider and the results list / empty state. Idle
 /// collapses to the bare bar; the panel grows with its content
@@ -42,9 +42,8 @@ struct PanelRootView: View {
     }
 
     /// Corner radius of the panel's clipped shape.
-    private static let cornerRadius: CGFloat = 16
+    private static let cornerRadius: CGFloat = 10
 
-    @Environment(\.colorScheme) private var colorScheme
     @State private var contentWidth: CGFloat = PanelPresentation.panelWidth
     @State private var measuredFooterHeight: CGFloat = PanelPresentation.footerHeight
 
@@ -63,21 +62,7 @@ struct PanelRootView: View {
         let panelShape = RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)
 
         ZStack {
-            // Behind-window blur layer — must be the bottommost layer.
-            VisualEffectView()
-
-            // Scheme-following tint over the blur: dominant enough that the
-            // desktop can't wash the surface or swing text contrast, while
-            // still hinting the wallpaper through (LaunchAway glass pattern).
-            panelShape
-                .fill(colorScheme == .dark
-                      ? Color.black.opacity(0.5)
-                      : Color.white.opacity(0.6))
-
-            // Faint 1px edge — the ambient shadow already separates the panel,
-            // so this is a whisper, not a hard rectangle.
-            panelShape
-                .strokeBorder(Color(nsColor: .separatorColor).opacity(0.5), lineWidth: 1)
+            panelShape.fill(Color(nsColor: PanelPalette.paper))
 
             VStack(spacing: 0) {
                 searchRow
@@ -108,25 +93,14 @@ struct PanelRootView: View {
                             .fill(Color(nsColor: .separatorColor).opacity(0.5))
                             .frame(height: PanelPresentation.dividerHeight)
                         ScrollView([.horizontal, .vertical]) {
-                            HStack(alignment: .firstTextBaseline, spacing: 18) {
-                                HStack(alignment: .firstTextBaseline, spacing: 7) {
-                                    if viewModel.footerAction != .selectSuggestion {
-                                        shortcutKeycap("Return")
-                                    }
-                                    footerText
-                                        .fixedSize(horizontal: false, vertical: true)
-                                }
-                                if case .copyAndLookUp(let word) = viewModel.footerAction {
-                                    HStack(alignment: .firstTextBaseline, spacing: 7) {
-                                        shortcutKeycap("Command-Return")
-                                        actionText(returnAction.alternate, word: word)
-                                            .fixedSize(horizontal: false, vertical: true)
-                                    }
-                                }
+                            ViewThatFits(in: .horizontal) {
+                                footerHints(showPrimaryWord: true, showAlternateWord: true)
+                                footerHints(showPrimaryWord: true, showAlternateWord: false)
+                                footerHints(showPrimaryWord: false, showAlternateWord: false)
                             }
                                 .multilineTextAlignment(.center)
                                 .font(.system(size: 11))
-                                .foregroundStyle(colorScheme == .dark ? Color.primary.opacity(0.88) : Color.secondary)
+                                .foregroundStyle(Color(nsColor: PanelPalette.ink).opacity(0.88))
                                 // Keep both hints in one row even on unusually narrow screens.
                                 // Horizontal scrolling preserves readable text below this width.
                                 .frame(width: max(540, contentWidth - 52))
@@ -177,17 +151,43 @@ struct PanelRootView: View {
     private func shortcutKeycap(_ title: String) -> some View {
         Text(title)
             .fontWeight(.medium)
-            .foregroundStyle(colorScheme == .dark ? Color.primary : Color.secondary)
+            .foregroundStyle(Color(nsColor: PanelPalette.ink))
             .padding(.horizontal, 6)
             .padding(.vertical, 3)
             .background {
                 RoundedRectangle(cornerRadius: 3)
-                    .fill(colorScheme == .dark ? Color.white.opacity(0.17) : Color.black.opacity(0.07))
+                    .fill(Color(nsColor: PanelPalette.ink).opacity(0.12))
             }
             .fixedSize()
     }
 
     private var returnAction: ReturnAction { AppSettings.shared.returnAction }
+
+    private func footerHints(showPrimaryWord: Bool, showAlternateWord: Bool) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 18) {
+            HStack(alignment: .firstTextBaseline, spacing: 7) {
+                if viewModel.footerAction != .selectSuggestion {
+                    shortcutKeycap("Return")
+                }
+                if !showPrimaryWord, case .copyAndLookUp = viewModel.footerAction {
+                    Text(returnAction.title)
+                } else {
+                    footerText
+                }
+            }
+            if case .copyAndLookUp(let word) = viewModel.footerAction {
+                HStack(alignment: .firstTextBaseline, spacing: 7) {
+                    shortcutKeycap("Command-Return")
+                    if showAlternateWord {
+                        actionText(returnAction.alternate, word: word)
+                    } else {
+                        Text(returnAction.alternate.title)
+                    }
+                }
+            }
+        }
+        .fixedSize(horizontal: true, vertical: true)
+    }
 
     private func actionText(_ action: ReturnAction, word: String) -> Text {
         switch action {
@@ -218,16 +218,17 @@ struct PanelRootView: View {
     }
 
     // MARK: - Search row
-    //
-    // Flat launcher bar: magnifying-glass glyph, large borderless field
-    // (AppKit-backed), small quiet gear at the trailing edge — no bezel box,
-    // no focus ring.
 
     private var searchRow: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "magnifyingglass")
-                .font(.system(size: 18, weight: .light))
-                .foregroundStyle(.primary.opacity(0.5))
+        HStack(spacing: 18) {
+            Color(nsColor: PanelPalette.spine)
+                .frame(width: 56)
+                .overlay {
+                    Image(systemName: "book")
+                        .font(.system(size: 23, weight: .regular))
+                        .foregroundStyle(Color(nsColor: PanelPalette.ivory))
+                }
+                .accessibilityHidden(true)
 
             SearchField(
                 viewModel: viewModel,
@@ -242,7 +243,7 @@ struct PanelRootView: View {
             GearButton { onOpenSettings() }
                 .frame(width: 24, height: 24)
         }
-        .padding(.horizontal, 18)
+        .padding(.trailing, 18)
     }
 }
 
@@ -272,7 +273,7 @@ private struct GearButton: NSViewRepresentable {
         button.imagePosition = .imageOnly
         button.imageScaling = .scaleProportionallyDown
         // Quiet launcher gear: secondary label color, not a full-contrast icon.
-        button.contentTintColor = .secondaryLabelColor
+        button.contentTintColor = PanelPalette.secondary
         button.toolTip = "Settings (Command-Comma)"
         button.target = context.coordinator
         button.action = #selector(Coordinator.clicked(_:))
@@ -299,5 +300,5 @@ private struct GearButton: NSViewRepresentable {
 
 #Preview {
     PanelRootView()
-        .frame(width: 640, height: 560)
+        .frame(width: PanelPresentation.panelWidth, height: 560)
 }

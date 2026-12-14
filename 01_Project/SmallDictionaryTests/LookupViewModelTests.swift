@@ -907,6 +907,52 @@ final class LookupViewModelTests: XCTestCase {
 
     // MARK: - Keyboard selection (wave 6)
 
+    func testColumnsPreserveTranslationAndRespectEditing() async throws {
+        let (model, sleeper) = try makeViewModel()
+        model.query = "haus"
+        await runSearch(on: model, sleeper: sleeper)
+        XCTAssertFalse(model.switchColumn(toHeadwords: true))
+        model.moveSelectionDown()
+        let second = try XCTUnwrap(model.selectedTargetID)
+        XCTAssertEqual(second.translationIndex, 1)
+        XCTAssertTrue(model.switchColumn(toHeadwords: true))
+        XCTAssertEqual(model.selectedTarget?.text, "Haus")
+        XCTAssertTrue(model.switchColumn(toHeadwords: false))
+        XCTAssertEqual(model.selectedTargetID, second)
+        XCTAssertTrue(model.switchColumn(toHeadwords: true))
+        for word in hausHeadwords {
+            XCTAssertEqual(model.selectedTarget?.text, word)
+            model.moveSelectionDown()
+        }
+        XCTAssertEqual(model.selectedTarget?.text, hausHeadwords.last)
+        model.moveSelectionUp()
+        XCTAssertTrue(model.switchColumn(toHeadwords: false))
+        XCTAssertEqual(model.selectedTargetID?.resultID, model.results[3].id)
+        XCTAssertEqual(model.selectedTargetID?.translationIndex, 0)
+        model.resumeEditing()
+        XCTAssertFalse(model.switchColumn(toHeadwords: true))
+    }
+
+    func testOriginalUsesReturnPreferenceAndRejectsStaleClicks() async throws {
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        let (model, sleeper) = try makeViewModel(pasteboard: board)
+        model.query = "haus"
+        await runSearch(on: model, sleeper: sleeper)
+        let word = model.presentation.headwords[2]
+        model.selectTarget(word.id)
+        XCTAssertEqual(model.footerAction, .copyAndLookUp("Bauernhaus"))
+        XCTAssertEqual(model.confirmAction(command: true), .copiedAndDismiss)
+        XCTAssertEqual(board.string(forType: .string), "Bauernhaus")
+        XCTAssertEqual(model.confirmAction(returnAction: .copy), .copiedAndDismiss)
+        XCTAssertEqual(model.confirmAction(command: true, returnAction: .copy), .lookupStarted)
+        XCTAssertEqual(model.query, "Bauernhaus")
+        model.selectTarget(word.id)
+        XCTAssertNil(model.selectedTarget)
+        model.reset()
+        sleeper.releaseAll()
+    }
+
     func testSelectionTraversesEveryTranslationAndClamps() async throws {
         let (viewModel, sleeper) = try makeViewModel()
 

@@ -14,14 +14,14 @@ struct ModeBar: View {
                 }
                 .overlay(alignment: .bottom) {
                     if page.mode == mode {
-                        Rectangle().fill(Color.accentColor).frame(height: 2)
+                        Rectangle().fill(Color(nsColor: PanelPalette.accent)).frame(height: 2)
                             .allowsHitTesting(false)
                     }
                 }
             }
             Spacer(minLength: 0)
             if width >= 410 {
-                Text("Tab to switch").font(.system(size: 11)).foregroundStyle(.secondary)
+                Text("Tab to switch").font(.system(size: 11)).foregroundStyle(Color(nsColor: PanelPalette.secondary))
             }
         }
         .padding(.horizontal, width < 360 ? 8 : 20)
@@ -63,7 +63,7 @@ final class ModeButton: NSButton {
         font = .systemFont(ofSize: 13, weight: .medium)
         title = label
         isEnabled = enabled
-        contentTintColor = selected ? .labelColor : .secondaryLabelColor
+        contentTintColor = selected ? PanelPalette.ink : PanelPalette.secondary
         toolTip = "\(label) (Command-\(mode.rawValue))"
         setAccessibilityLabel(label)
         setAccessibilitySelected(selected)

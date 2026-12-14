@@ -2,8 +2,8 @@
 
 **Selected scope (2026-12-11):** user answered “continue” to approval of spelling behavior
 and placement so its implementation plan could be prepared. UF-E2 is approved for planning;
-user subsequently authorized Waves 1 and 2, now complete, and **Wave 3** in this run. TS-3 is validated; TS-E1 user acceptance remains open.
-**Progress:** 3/3 tasks complete; external product acceptance TS-E1 pending.
+user subsequently authorized Waves 1 and 2, now complete, and **Wave 3** in this run. TS-3 is validated; TS-E1 accepted 2026-12-13.
+**Progress:** 3/3 tasks complete; user trial accepted.
 Unchecked tasks are pending. This section owns TS task state and evidence; prior plans remain below.
 
 ## Typo goal and acceptance
@@ -161,7 +161,7 @@ Trial correction (2026-12-11): user screenshots exposed top-aligned suggestion t
 text drawing in SuggestionList; Debug build and Atlas passed. Current artifact is
 `04_Exports/TypoSuggestions/AlignmentFix/SmallDictionary.app`; TS-E1 remains open.
 
-- [ ] **TS-E1: User accepts the fresh native suggestion trial.** Depends on TS-3. Requires user
+- [x] **TS-E1: User accepts the fresh native suggestion trial.** On 2026-12-13 the user confirmed the layout and keyboard flow for maintenancee → maintenance felt right. Copy and close was checked separately in the [prior build trial](docs/sessions/2026-12-12.md#resume-return-key). Depends on TS-3. Requires user
   availability. Gates final product acceptance, not earlier tasks. Verify suggestions are useful and
   explicit, placement readable and ordinary copy-and-close unchanged. Historical E3 final icon is
   unrelated and remains open. Awaiting acceptance must not be reported as completed implementation.

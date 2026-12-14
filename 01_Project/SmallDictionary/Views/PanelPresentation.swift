@@ -3,8 +3,8 @@ import AppKit
 /// The same measured rectangles drive native drawing, scrolling and panel sizing.
 @MainActor
 enum PanelPresentation {
-    static let panelWidth: CGFloat = 640
-    static let searchBarHeight: CGFloat = 56
+    static let panelWidth: CGFloat = 608
+    static let searchBarHeight: CGFloat = 68
     static let modeBarHeight: CGFloat = 38
     static let dividerHeight: CGFloat = 1
     static let listVerticalPadding: CGFloat = 6
@@ -36,12 +36,13 @@ enum PanelPresentation {
     }
     struct Layout {
         var labels: [Label] = []
+        var headwords: [TargetFrame] = []
         var targets: [TargetFrame] = []
         var dividers: [CGRect] = []
         var height: CGFloat = 0
     }
 
-    static func attributes(size: CGFloat, bold: Bool = false, color: NSColor = .labelColor, prose: Bool = false) -> [NSAttributedString.Key: Any] {
+    static func attributes(size: CGFloat, bold: Bool = false, color: NSColor = PanelPalette.ink, prose: Bool = false) -> [NSAttributedString.Key: Any] {
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineBreakMode = prose ? .byWordWrapping : .byCharWrapping
         return [.font: NSFont.systemFont(ofSize: size, weight: bold ? .semibold : .regular),
@@ -74,14 +75,27 @@ enum PanelPresentation {
             layout.labels.append(Label(text: text, frame: CGRect(x: x, y: y, width: w, height: h), size: size, bold: bold, primary: size == 18))
             y += h
         }
+        func exactHeading(_ entry: LookupPresentation.Entry, width: CGFloat) {
+            let size: CGFloat = 18
+            let h = textHeight(entry.headword.displayText, width: width, size: size, bold: true)
+            let text = CGRect(x: 24, y: y, width: width, height: h)
+            layout.headwords.append(TargetFrame(target: entry.headword,
+                frame: text.insetBy(dx: -8, dy: -4), textFrame: text, size: size))
+            y += h + 4
+        }
         func target(_ target: LookupPresentation.Target, x: CGFloat, width: CGFloat, size: CGFloat) {
             let textWidth = max(1, width - 24)
-            let text = target.isHeadwordFallback ? "\(target.text) (headword; no translation)" : target.text
+            let text = target.displayText
             let h = max(size == 21 ? 46 : 34, textHeight(text, width: textWidth, size: size) + 16)
             let frame = CGRect(x: x, y: y, width: width, height: h)
-            layout.targets.append(TargetFrame(target: target, frame: frame,
+            let item = TargetFrame(target: target, frame: frame,
                 textFrame: CGRect(x: x + 12, y: y + 8, width: textWidth, height: h - 16),
-                size: size))
+                size: size)
+            if target.id.isHeadword {
+                layout.headwords.append(item)
+            } else {
+                layout.targets.append(item)
+            }
             y += h
         }
         for entry in presentation.exactEntries {
@@ -89,7 +103,7 @@ enum PanelPresentation {
             y += 5
             let headingY = y
             let headingWidth = max(1, inner - 160)
-            label(entry.result.headword, width: headingWidth, size: 18, bold: true)
+            exactHeading(entry, width: headingWidth)
             let headingBottom = y
             y = headingY + 4
             label(direction(entry.result.lang), x: 24 + headingWidth + 12, width: 148, size: 12)
@@ -105,14 +119,15 @@ enum PanelPresentation {
             label(heading, size: 12, bold: true)
             if let language = presentation.relatedLanguage { label(direction(language), size: 11) }
             y += 10
-            let leftWidth = max(1, inner * 0.40)
+            let leftWidth = max(1, inner * 0.42)
             let rightX = 24 + leftWidth + 12
             let rightWidth = max(1, width - 16 - rightX)
             for entry in presentation.relatedEntries {
                 let top = y
-                label(entry.result.headword, width: leftWidth, size: 14)
+                // Both columns share text metrics, insets and selection bounds.
+                target(entry.headword, x: 16, width: leftWidth + 16, size: 15)
                 if presentation.relatedLanguage == nil {
-                    label(direction(entry.result.lang), width: leftWidth, size: 11)
+                    label(direction(entry.result.lang), x: 28, width: max(1, leftWidth - 8), size: 11)
                 }
                 let leftBottom = y
                 y = top

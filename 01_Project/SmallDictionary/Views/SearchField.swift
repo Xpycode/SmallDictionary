@@ -13,6 +13,14 @@ final class PanelSearchField: NSTextField {
     weak var modeModel: LookupViewModel?
     var onCommandReturn: (() -> Void)?
 
+    override func becomeFirstResponder() -> Bool {
+        let focused = super.becomeFirstResponder()
+        if focused, let editor = currentEditor() as? NSTextView {
+            editor.insertionPointColor = PanelPalette.accent
+        }
+        return focused
+    }
+
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
         guard modifiers == .command else {
@@ -29,6 +37,7 @@ final class PanelSearchField: NSTextField {
         }
         switch event.charactersIgnoringModifiers?.lowercased() {
         case "a":
+            modeModel?.resumeEditing()
             if let editor = currentEditor() {
                 editor.selectAll(nil)
             } else if let window, window.makeFirstResponder(self) {
@@ -50,9 +59,7 @@ final class PanelSearchField: NSTextField {
 /// no Return needed. Escape is consumed by the field editor delegate and
 /// routed to the same decision as the root view fallback.
 ///
-/// Launcher styling (wave 6): the field is flat — no bezel, no background, no
-/// focus ring — so it reads as one large query line like LaunchAway/Spotlight,
-/// with the magnifying-glass glyph and gear supplied by `PanelRootView`.
+/// The borderless field sits between the book spine and the Settings gear.
 ///
 /// Keyboard navigation: in a single-line field editor the vertical arrows and
 /// Return arrive here as `doCommandBy:` selectors (they do nothing to the
@@ -83,17 +90,23 @@ struct SearchField: NSViewRepresentable {
         field.onSettingsCommand = { [onOpenSettings] in onOpenSettings() }
         field.onCommandReturn = { [onConfirm] in onConfirm(true) }
         field.toolTip = shortcutHelp
-        field.placeholderString = "Look up a word…"
+        let font = NSFont.systemFont(ofSize: 18, weight: .regular)
+        field.font = font
+        field.textColor = PanelPalette.ink
+        field.placeholderAttributedString = NSAttributedString(
+            string: "Look up a word…", attributes: [.font: font, .foregroundColor: PanelPalette.secondary]
+        )
+        field.setAccessibilityLabel("Look up a word")
         // Flat launcher look: no bezel, no fill, no focus ring — the panel's
         // own surface is the field's background.
         field.isBordered = false
         field.drawsBackground = false
         field.focusRingType = .none
         field.bezelStyle = .roundedBezel
-        field.font = .systemFont(ofSize: 20, weight: .regular)
         field.usesSingleLineMode = true
         field.lineBreakMode = .byTruncatingTail
         field.delegate = context.coordinator
+        context.coordinator.field = field
         field.stringValue = viewModel.query
         return field
     }
@@ -147,6 +160,7 @@ struct SearchField: NSViewRepresentable {
     /// main thread.
     @MainActor
     final class Coordinator: NSObject, NSTextFieldDelegate {
+        weak var field: PanelSearchField?
         var viewModel: LookupViewModel?
         var onMoveUp: (() -> Void)?
         var onMoveDown: (() -> Void)?
@@ -156,6 +170,13 @@ struct SearchField: NSViewRepresentable {
         init(viewModel: LookupViewModel?) {
             self.viewModel = viewModel
             super.init()
+            NotificationCenter.default.addObserver(self, selector: #selector(selectionChanged),
+                name: NSTextView.didChangeSelectionNotification, object: nil)
+        }
+
+        @objc private func selectionChanged(_ notification: Notification) {
+            guard let editor = notification.object as? NSTextView, editor === field?.currentEditor() else { return }
+            viewModel?.resumeEditing()
         }
 
         func controlTextDidChange(_ notification: Notification) {
@@ -180,10 +201,17 @@ struct SearchField: NSViewRepresentable {
             case #selector(NSResponder.cancelOperation(_:)):
                 onEscape?()
                 return true
+            case #selector(NSResponder.moveLeft(_:)), #selector(NSResponder.moveRight(_:)):
+                guard !textView.hasMarkedText(),
+                      NSApp.currentEvent?.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty != false
+                else { return false }
+                return viewModel?.switchColumn(toHeadwords: commandSelector == #selector(NSResponder.moveLeft(_:))) == true
             case #selector(NSResponder.moveDown(_:)):
+                guard !textView.hasMarkedText() else { return false }
                 onMoveDown?()
                 return true
             case #selector(NSResponder.moveUp(_:)):
+                guard !textView.hasMarkedText() else { return false }
                 onMoveUp?()
                 return true
             case #selector(NSResponder.insertNewline(_:)):

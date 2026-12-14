@@ -2,7 +2,9 @@
 
 | Date | Session | Focus |
 |------|---------|-------|
-| [2026-12-12](2026-12-12.md) | Synonyms and origins Waves 1–4 | 7/7 verified. 172 Swift and 14 Python tests passed. Compared timing and checked the app in Atlas. [User trial](2026-12-12.md#resume-user-trial). |
+| [2026-12-14](2026-12-14.md) | Two-column navigation | User chose plain Left Arrow and Right Arrow to switch columns. Aligned layout accepted after Atlas checks and user trial. Recorder reference confirmed. |
+| [2026-12-13](2026-12-13.md) | Spelling trial accepted | Layout and keyboard flow accepted. Book spine implemented and verified in both appearances. User review next. Integration parked. |
+| [2026-12-12](2026-12-12.md) | Synonyms and origins accepted | All 7 tasks and WI-E1 passed. 174 Swift and 14 Python tests passed. Merged and pushed to main. [Next trial](2026-12-12.md#resume-after-merge). |
 | [2026-12-11](2026-12-11.md#resume-synonyms-and-origins-implementation-plan) | Synonyms and origins approved | Ran offline data trial (≈0.96 GB streamed): OpenThesaurus + OEWN synonyms 11 MB, en-Wiktionary origins 21 MB. User approved both (D-0010) and the mode-bar UI with Tab / Command-1/2/3. Next: make-plan. Committed and pushed on feature branch. |
 | [2026-12-11](2026-12-11.md#resume-synonyms-and-origins-data-trial) | Synonyms and origins next | Footer accepted; combined offline synonym/etymology data trial approved for later. Logged source choices and scope; user requested commit/push of current work. |
 | [2026-12-11](2026-12-11.md#resume-centered-shortcut-footer-trial) | Centered footer trial | Single-row translation hints implemented and clarified; adaptive height, 7 geometry tests, Debug build and Atlas passed. User review, typo acceptance and Settings Spaces recheck remain open. |

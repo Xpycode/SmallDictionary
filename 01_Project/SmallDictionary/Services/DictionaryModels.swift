@@ -28,6 +28,34 @@ struct LookupResult: Sendable, Equatable {
     let relImportance: Double?
 }
 
+/// WikDict's compact translation lists omit usage regions. Match whole German
+/// words only, never substrings or spelling patterns. See German Wiktionary
+/// entries for Krankenkassa, Marille, Paradeiser and Velo.
+enum GermanUsage {
+    private static let variants = [
+        "Krankenkassa": (preferred: "Krankenkasse", region: "Austria"),
+        "Marille": (preferred: "Aprikose", region: "Austria"),
+        "Paradeiser": (preferred: "Tomate", region: "Austria"),
+        "Velo": (preferred: "Fahrrad", region: "Switzerland")
+    ]
+
+    static func region(for word: String) -> String? { variants[word]?.region }
+
+    static func ordered(_ words: [String]) -> [String] {
+        var result = words
+        for word in words {
+            guard let preferred = variants[word]?.preferred,
+                  let index = result.firstIndex(of: word) else { continue }
+            if let existing = result.firstIndex(of: preferred) {
+                guard existing > index else { continue }
+                result.remove(at: existing)
+            }
+            result.insert(preferred, at: index)
+        }
+        return result
+    }
+}
+
 // MARK: - TransListParser
 
 /// Splits the `trans_list` column ("house | home | household", with stray

@@ -1,8 +1,16 @@
 # Tasks
 
-## Active plan
+## Two-column navigation
+
+- [x] Original words on the left are selectable. Press Up Arrow or Down Arrow or click a result to begin browsing. Use plain Left Arrow and Right Arrow to switch columns, with Up Arrow and Down Arrow moving within the selected column. By default Return looks up the selection and Command-Return copies it and closes. Respect the existing Return key preference. [User feedback](sessions/2026-12-14.md#resume)
+
+## Regional labels
+
+- [x] Verified the Austrian form Krankenkassa and put Krankenkasse first for health maintenance organization. [Scope and checks](sessions/2026-12-14.md#regional-labels)
+
+## Accepted typo suggestions
 [Offline typo suggestions](../IMPLEMENTATION_PLAN.md#typo-tasks) — 3/3 technical tasks complete.
-TS-3 performance/native validation passed; TS-E1 user trial gates product acceptance.
+TS-3 performance/native validation passed; user accepted suggestion placement and keyboard flow on 2026-12-13 (TS-E1).
 [Spelling design](specs/offline-typo-suggestions.md) behavior/placement approved (UF-E2).
 Prior UI follow-up: 5/5 validated and accepted; UF-E1/AF-E1 complete. Historical E3 final icon open.
 
@@ -83,6 +91,10 @@ next session. These four items are mapped to UF-1 (icons/keycap), UF-2 (spelling
 
 Next pickup: [Synonyms and origins data trial](sessions/2026-12-11.md#resume-synonyms-and-origins-data-trial).
 
+## Book spine review
+
+The approved 608 × 68 pt design is implemented in both appearances. The user liked the prototype and requested two-column navigation. [Verification](sessions/2026-12-13.md#book-spine)
+
 ## Backlog
 
 - 2026-12-12 · Add Quit and Restart to SmallDictionary. Check LaunchAway and Aloft
@@ -95,6 +107,8 @@ Next pickup: [Synonyms and origins data trial](sessions/2026-12-11.md#resume-syn
 All v1 backlog items from the spec are now plan tasks (2.1 data pipeline, 2.2 hotkey,
 2.3 panel, 3.1 lookup engine, 3.2 search UI, 3.3 settings/about, 4.1 integration,
 4.2 placeholder icon, 5.1 verification, 5.2 release pipeline).
+
+- [ ] **Align shortcut recording (2026-12-12).** Keep click-to-record. Replace the monospaced lookup button with the centered field and move reset alongside it. Verify reset restores Option-Space. See the [LLM-UsageStatus recorder standard](</Users/sim/ProgrammingProjects/0-DIRECTIONS/__DIRECTIONS/33_app-minimums.md#macos-shortcut-recorder>).
 
 ## Inbox
 - Preferences follow-up (2026-12-11, user requested **log only for later**):
@@ -116,9 +130,6 @@ All v1 backlog items from the spec are now plan tasks (2.1 data pipeline, 2.2 ho
     for later review: General (interface language/hotkey), Dictionaries (installed packs, browser
     download links/import), Results (enabled target languages/order), About (version/attribution).
     Exact navigation and placement are not yet approved or implemented.
-- Data quality: investigate “health maintenance organization” → “Krankenkassa” (user flagged
-  2026-12-11). Verify source/sense/regional usage before proposing a correction; separate from AF layout tasks.
-  Evidence 2026-12-11: OpenThesaurus lists `Krankenkassa (österr.)` — Austrian regional form, not a typo.
 - Multilingual results (2026-12-11, log only for later): optionally show translations in more
   than one target language together, with Preferences for enabled result languages and their
   display/priority order. Separate from interface language. Requires appropriate installed

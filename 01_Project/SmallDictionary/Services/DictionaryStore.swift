@@ -345,10 +345,11 @@ actor DictionaryStore {
                         continue
                     }
                     seen.insert(key)
+                    let words = TransListParser.parse(row.transList)
                     results.append(LookupResult(
                         lang: lang,
                         headword: row.headword,
-                        translations: TransListParser.parse(row.transList),
+                        translations: lang == .english ? GermanUsage.ordered(words) : words,
                         maxScore: row.maxScore,
                         relImportance: row.relImportance
                     ))

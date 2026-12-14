@@ -22,7 +22,7 @@ paths = [source_root / path for path in [
     'ViewModels/LookupViewModel.swift', 'Views/LookupPresentation.swift',
     'Views/PanelPresentation.swift', 'Views/PanelRootView.swift',
     'Views/ResultsList.swift', 'Views/SuggestionList.swift',
-    'Views/SearchField.swift', 'Views/EmptyStateView.swift', 'Panel/VisualEffectView.swift',
+    'Views/SearchField.swift', 'Views/EmptyStateView.swift', 'Panel/PanelPalette.swift',
 ]] + [root / 'scripts/typo-native-validation.swift']
 command = ['xcrun', 'swiftc', '-swift-version', '6', '-parse-as-library',
            '-target', 'arm64-apple-macosx15.0', '-module-cache-path', str(out / 'ModuleCache'),

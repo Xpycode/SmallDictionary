@@ -63,17 +63,19 @@ final class ResultScrollView: NSScrollView {
             line.boxType = .separator
             document.addSubview(line)
         }
-        for item in geometry.targets {
+        let actions = geometry.headwords + geometry.targets
+        for item in actions {
             let active = item.target.id == selected
             let select = ResultAction(frame: item.frame)
             select.selected = active
             select.textFrame = item.textFrame.offsetBy(dx: -item.frame.minX, dy: -item.frame.minY)
             select.tagLabel = item.tag
-            select.text = item.target.isHeadwordFallback ? "\(item.target.text) (headword; no translation)" : item.target.text
+            select.text = item.target.displayText
             select.size = item.size
+            select.isHeadword = item.target.id.isHeadword
             select.state = active ? .on : .off
             let description = select.text + (item.tag.map { ", " + $0.text } ?? "")
-            select.title = "Select \(description)"
+            select.title = select.isHeadword ? "Select original \(description)" : "Select \(description)"
             select.setAccessibilityLabel(select.title)
             select.setAccessibilityValue(active ? "Selected" : "Not selected")
             select.toolTip = description
@@ -85,7 +87,7 @@ final class ResultScrollView: NSScrollView {
             contentView.scroll(to: .zero)
             reflectScrolledClipView(contentView)
         }
-        if shouldReveal, let item = geometry.targets.first(where: { $0.target.id == selected }) {
+        if shouldReveal, let item = actions.first(where: { $0.target.id == selected }) {
             // Repeat after viewport layout: the height relay may resize the panel
             // in the same update as a new accepted page or a width change.
             pendingReveal = item.frame.insetBy(dx: 0, dy: -4)
@@ -114,13 +116,14 @@ private final class ResultLabel: NSView {
     override func draw(_ dirtyRect: NSRect) {
         (text as NSString).draw(with: bounds, options: [.usesLineFragmentOrigin, .usesFontLeading],
             attributes: PanelPresentation.attributes(size: size, bold: bold,
-                color: primary ? .labelColor : .secondaryLabelColor, prose: prose))
+                color: primary ? PanelPalette.ink : PanelPalette.secondary, prose: prose))
     }
 }
 private final class ResultAction: NSButton {
     var text = ""
     var size: CGFloat = 15
     var selected = false
+    var isHeadword = false
     var textFrame = CGRect.zero
     var tagLabel: PanelPresentation.Label?
     var onClick: (() -> Void)?
@@ -138,15 +141,16 @@ private final class ResultAction: NSButton {
     @objc private func activate() { onClick?() }
     override func draw(_ dirtyRect: NSRect) {
         if selected {
-            NSColor.controlAccentColor.withAlphaComponent(0.18).setFill()
+            PanelPalette.selection.setFill()
             NSBezierPath(roundedRect: bounds, xRadius: 8, yRadius: 8).fill()
         }
         (text as NSString).draw(with: textFrame, options: [.usesLineFragmentOrigin, .usesFontLeading],
-            attributes: PanelPresentation.attributes(size: size))
+            attributes: PanelPresentation.attributes(size: size, bold: isHeadword && size == 18,
+                color: isHeadword && size == 15 && !selected ? PanelPalette.secondary : PanelPalette.ink))
         if let tagLabel {
             let rect = tagLabel.frame.offsetBy(dx: -frame.minX, dy: -frame.minY)
             (tagLabel.text as NSString).draw(with: rect, options: [.usesLineFragmentOrigin, .usesFontLeading],
-                attributes: PanelPresentation.attributes(size: tagLabel.size, color: .secondaryLabelColor))
+                attributes: PanelPresentation.attributes(size: tagLabel.size, color: PanelPalette.secondary))
         }
     }
 }

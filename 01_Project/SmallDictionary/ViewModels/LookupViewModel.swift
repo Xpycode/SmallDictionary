@@ -55,6 +55,8 @@ final class LookupViewModel {
     private(set) var suggestions: [SpellingSuggestion] = []
     private(set) var selectedSuggestionID: String?
     private(set) var suggestionGeneration: UInt64 = 0
+    private var browsingResults = false
+    private var lastTranslation: LookupPresentation.TargetID?
     private var selectionLookupPending = false
 
 
@@ -127,6 +129,8 @@ final class LookupViewModel {
 
     private func queryDidChange(from oldValue: String) {
         guard query != oldValue else { return }
+        resumeEditing()
+        lastTranslation = nil
 
         // A new keystroke immediately cancels the previous pipeline — whether
         // that task is still in its debounce sleep or already mid-lookup.
@@ -238,6 +242,8 @@ final class LookupViewModel {
               generation == nil || generation == presentation.generation else { return false }
         guard mode != self.mode else { return true }
         clearCopyFeedback()
+        resumeEditing()
+        lastTranslation = nil
         presentation.selectMode(mode)
         selectedTargetID = presentation.selectableTargets.first?.id
         return true
@@ -283,12 +289,34 @@ final class LookupViewModel {
 
     var selectedTarget: LookupPresentation.Target? {
         guard hasCurrentResults else { return nil }
-        return presentation.selectableTargets.first { $0.id == selectedTargetID }
+        return presentation.column(for: selectedTargetID).first { $0.id == selectedTargetID }
     }
 
     func selectTarget(_ id: LookupPresentation.TargetID) {
-        guard hasCurrentResults, presentation.selectableTargets.contains(where: { $0.id == id }) else { return }
+        guard hasCurrentResults, presentation.column(for: id).contains(where: { $0.id == id }) else { return }
+        browsingResults = true
         selectedTargetID = id
+        if !id.isHeadword { lastTranslation = id }
+    }
+
+    func resumeEditing() {
+        browsingResults = false
+    }
+
+    /// The initial highlight supports Return without taking arrows from the editor.
+    func switchColumn(toHeadwords: Bool) -> Bool {
+        guard browsingResults, hasCurrentResults, mode == .translations,
+              let current = selectedTargetID else { return false }
+        guard current.isHeadword != toHeadwords else { return true }
+        if toHeadwords {
+            lastTranslation = current
+            selectedTargetID = presentation.headwords.first { $0.id.resultID == current.resultID }?.id
+        } else if let lastTranslation, lastTranslation.resultID == current.resultID {
+            selectedTargetID = lastTranslation
+        } else {
+            selectedTargetID = presentation.selectableTargets.first { $0.id.resultID == current.resultID }?.id
+        }
+        return true
     }
 
     func moveSelectionDown() { moveSelection(by: 1) }
@@ -305,8 +333,9 @@ final class LookupViewModel {
             selectedSuggestionID = suggestions[index].id
             return
         }
-        let targets = presentation.selectableTargets
+        let targets = presentation.column(for: selectedTargetID)
         guard hasCurrentResults, !targets.isEmpty else { return }
+        browsingResults = true
         let current = targets.firstIndex { $0.id == selectedTargetID } ?? 0
         selectedTargetID = targets[min(max(current + offset, 0), targets.count - 1)].id
     }
@@ -378,7 +407,7 @@ final class LookupViewModel {
     @discardableResult
     func copyTarget(_ id: LookupPresentation.TargetID) -> Bool {
         guard hasCurrentResults,
-              let target = presentation.selectableTargets.first(where: { $0.id == id }) else { return false }
+              let target = presentation.column(for: id).first(where: { $0.id == id }) else { return false }
         selectedTargetID = id
         var feedback = CopyTarget(resultID: id.resultID, translationIndex: id.translationIndex)
         if case .term = id { feedback.termID = id }
@@ -436,6 +465,7 @@ final class LookupViewModel {
     /// All hide routes retain the search in memory. An outstanding current
     /// lookup may still finish; only the transient copy confirmation expires.
     func panelDidHide() {
+        resumeEditing()
         clearCopyFeedback()
     }
 
