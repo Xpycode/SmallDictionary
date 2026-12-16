@@ -103,18 +103,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Materialize the panel graph before the first hotkey can fire.
         _ = panelController
 
-        // Register the saved hotkey (fallback to default on failure), then
-        // keep the registration in sync with Settings changes. RegisterEventHotKey
-        // returns noErr even on silent conflicts, so failures here are rare —
-        // but a binding that cannot register at all must not leave the app
-        // without a summon hotkey.
-        registerHotKey(AppSettings.shared.hotKeyBinding)
         AppSettings.shared.registerShortcut = { [weak self] binding in
             guard let self else { throw CocoaError(.userCancelled) }
             try self.hotKeyService.rebind(binding) { [weak self] in
                 self?.panelController.toggle()
             }
         }
+
+        startShortcut()
 
         #if DEBUG
         // Atlas runs in an isolated login where the global shortcut may be occupied.
@@ -123,7 +119,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         #endif
 
-        if ProcessInfo.processInfo.arguments.contains(SettingsWindowController.restartArgument) {
+        if AppSettings.shared.shortcutRecovery != nil ||
+            ProcessInfo.processInfo.arguments.contains(SettingsWindowController.restartArgument) {
             settingsWindowController.show()
         }
         Self.logger.info("SmallDictionary launched.")
@@ -137,30 +134,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panelController.dismiss()
     }
 
-    // MARK: - Hotkey wiring
-
-    /// (Re)binds the global hotkey. On failure — structurally invalid saved
-    /// binding or a Carbon registration error — falls back to the default
-    /// Option-Space so the panel always stays summonable; errors are logged
-    /// with context, never swallowed.
-    private func registerHotKey(_ binding: HotKeyBinding) {
-        do {
-            try hotKeyService.register(binding) { [weak self] in
-                self?.panelController.toggle()
-            }
-        } catch {
-            Self.logger.error(
-                "Hotkey (keyCode \(binding.keyCode), modifiers \(binding.modifiers)) failed to register: \(String(describing: error)). Falling back to the default (Option-Space)."
-            )
-            do {
-                try hotKeyService.register(.defaultBinding) { [weak self] in
-                    self?.panelController.toggle()
+    private func startShortcut() {
+        #if DEBUG
+        // Simulate launch failure in Atlas without occupying a system shortcut.
+        // Restore the real registrar before Settings offers a retry.
+        let registrar = AppSettings.shared.registerShortcut
+        defer { AppSettings.shared.registerShortcut = registrar }
+        if !ProcessInfo.processInfo.arguments.contains(SettingsWindowController.restartArgument),
+           let failure = ProcessInfo.processInfo.environment["SMALLDICTIONARY_TEST_SHORTCUT_FAILURE"] {
+            AppSettings.shared.registerShortcut = { binding in
+                if failure == "1" || (failure == "saved" && binding != .defaultBinding) {
+                    throw HotKeyError.registrationFailed(-1)
                 }
-            } catch {
-                Self.logger.error(
-                    "The default hotkey also failed to register: \(String(describing: error)). The panel can no longer be summoned by keyboard."
-                )
+                try registrar?(binding)
             }
         }
+        #endif
+        AppSettings.shared.startShortcut(otherCopy: runningCopy())
+    }
+
+    // Both names use the same bundle identifier. Do not rely on Carbon
+    // reporting a conflict or terminate another process during an upgrade.
+    private func runningCopy() -> AppSettings.OtherCopy? {
+        guard let identifier = Bundle.main.bundleIdentifier else { return nil }
+        let peers = NSRunningApplication.runningApplications(withBundleIdentifier: identifier)
+            .filter { $0.processIdentifier != ProcessInfo.processInfo.processIdentifier && !$0.isTerminated }
+        if peers.contains(where: { $0.executableURL?.lastPathComponent == "SmallDictionary" }) {
+            return .smallDictionary
+        }
+        return peers.isEmpty ? nil : .ash
+    }
+
+    // Finder remains a route back to Settings even if Carbon silently
+    // accepts a shortcut owned by another app.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        panelController.dismiss()
+        settingsWindowController.show()
+        return false
     }
 }

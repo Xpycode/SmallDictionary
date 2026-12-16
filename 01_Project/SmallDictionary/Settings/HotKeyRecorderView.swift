@@ -140,8 +140,15 @@ struct HotKeyFormatter {
 }
 
 extension AppSettings {
+    func shortcutMessage(after error: String?) -> String? {
+        guard let status = shortcutRecovery?.message else { return error }
+        guard let error, error != status else { return status }
+        return "\(error) \(status)"
+    }
+
     /// Recording and reset must both succeed at registration before saving.
     func applyShortcut(_ proposed: HotKeyBinding) -> String? {
+        if case .otherCopy = shortcutRecovery { return shortcutRecovery?.message }
         let binding = proposed.normalized
         guard HotKeyService.isValid(binding) else {
             return "Include Command, Option, Control or Shift with a regular key."
@@ -157,7 +164,7 @@ extension AppSettings {
         guard let registerShortcut else { return "Shortcut registration is unavailable." }
         do {
             try registerShortcut(binding)
-            hotKeyBinding = binding
+            saveRegisteredShortcut(binding)
             return nil
         } catch HotKeyError.registrationFailed(let status) {
             if status == eventHotKeyExistsErr { return "Another app already uses this shortcut." }
@@ -203,7 +210,7 @@ struct HotKeyRecorderView: View {
                 AppKitButton(title: "Reset to Default") { apply(.defaultBinding) }
                     .fixedSize()
             }
-            if let message {
+            if let message = AppSettings.shared.shortcutMessage(after: message) {
                 Text(message).font(.caption).foregroundStyle(.red)
                     .fixedSize(horizontal: false, vertical: true)
             }

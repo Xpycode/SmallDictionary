@@ -26,6 +26,106 @@ final class AppSettingsTests: XCTestCase {
     /// `AppPreferences` test suites do; they never collide with the live profile.
     private lazy var defaults: UserDefaults = UserDefaults(suiteName: suiteName)!
 
+    func testUpgradeWaitsForPreviousCopyAndRestoresEachPreferencesFormatOnRestart() {
+        let saved = HotKeyBinding(keyCode: UInt32(kVK_ANSI_J), modifiers: UInt32(optionKey | shiftKey))
+        defaults.set(Int(saved.keyCode), forKey: "hotKeyCode")
+        defaults.set(Int(saved.modifiers), forKey: "hotKeyModifiers")
+        for preview in [false, true] {
+            if preview {
+                defaults.set("indigoBookmark", forKey: "panelTheme")
+                defaults.set("copy", forKey: "returnAction")
+            }
+            let waiting = AppSettings(defaults: defaults)
+            waiting.registerShortcut = { _ in XCTFail("The previous app still owns the shortcut") }
+            waiting.startShortcut(otherCopy: .smallDictionary)
+            XCTAssertEqual(waiting.shortcutRecovery, .otherCopy(.smallDictionary))
+            let refusal = waiting.applyShortcut(.defaultBinding)
+            XCTAssertNotNil(refusal)
+            XCTAssertEqual(waiting.shortcutMessage(after: refusal), refusal)
+            XCTAssertEqual(waiting.shortcutRecovery, .otherCopy(.smallDictionary))
+
+            var registered: [HotKeyBinding] = []
+            let restarted = AppSettings(defaults: defaults)
+            restarted.registerShortcut = { registered.append($0) }
+            restarted.startShortcut()
+            XCTAssertEqual(registered, [saved])
+            XCTAssertNil(restarted.shortcutRecovery)
+            XCTAssertEqual(restarted.theme, preview ? .indigoBookmark : .bookSpine)
+            XCTAssertEqual(restarted.returnAction, preview ? .copy : .lookUp)
+        }
+    }
+
+    func testSecondAshCopyDoesNotClaimShortcut() {
+        let settings = AppSettings(defaults: defaults)
+        settings.registerShortcut = { _ in XCTFail("Another copy is running") }
+        settings.startShortcut(otherCopy: .ash)
+        XCTAssertEqual(settings.shortcutRecovery, .otherCopy(.ash))
+        XCTAssertNotNil(settings.applyShortcut(.defaultBinding))
+    }
+
+    func testStartupUsesTemporaryFallbackWithoutReplacingSavedChoice() {
+        let settings = AppSettings(defaults: defaults)
+        let saved = HotKeyBinding(keyCode: UInt32(kVK_ANSI_J), modifiers: UInt32(optionKey | shiftKey))
+        settings.hotKeyBinding = saved
+        var attempts: [HotKeyBinding] = []
+        settings.registerShortcut = { binding in
+            attempts.append(binding)
+            if binding == saved { throw HotKeyError.registrationFailed(OSStatus(eventHotKeyExistsErr)) }
+        }
+        settings.startShortcut()
+        XCTAssertEqual(attempts, [saved, .defaultBinding])
+        XCTAssertEqual(settings.shortcutRecovery, .usingDefault)
+        XCTAssertEqual(AppSettings(defaults: defaults).hotKeyBinding, saved)
+        let error = settings.applyShortcut(saved)
+        XCTAssertNotNil(error)
+        XCTAssertTrue(settings.shortcutMessage(after: error)?.contains("Option-Space") == true)
+        XCTAssertTrue(settings.shortcutMessage(after: error)?.contains(error ?? "") == true)
+        XCTAssertEqual(settings.shortcutRecovery, .usingDefault)
+        XCTAssertNil(settings.applyShortcut(.defaultBinding))
+        XCTAssertNil(settings.shortcutRecovery)
+        XCTAssertNil(settings.shortcutMessage(after: nil))
+        XCTAssertEqual(AppSettings(defaults: defaults).hotKeyBinding, .defaultBinding)
+    }
+
+    func testStartupWithoutShortcutRecoversAndRelaunchUsesReplacement() {
+        let settings = AppSettings(defaults: defaults)
+        let saved = HotKeyBinding(keyCode: UInt32(kVK_ANSI_J), modifiers: UInt32(optionKey | shiftKey))
+        let replacement = HotKeyBinding(keyCode: UInt32(kVK_ANSI_K), modifiers: UInt32(controlKey | optionKey))
+        settings.hotKeyBinding = saved
+        var attempts: [HotKeyBinding] = []
+        settings.registerShortcut = { binding in
+            attempts.append(binding)
+            if binding != replacement { throw HotKeyError.registrationFailed(OSStatus(eventHotKeyExistsErr)) }
+        }
+        settings.startShortcut()
+        XCTAssertEqual(attempts, [saved, .defaultBinding])
+        XCTAssertEqual(settings.shortcutRecovery, .unavailable)
+        XCTAssertNotNil(settings.applyShortcut(saved))
+        XCTAssertEqual(settings.shortcutRecovery, .unavailable)
+        XCTAssertEqual(AppSettings(defaults: defaults).hotKeyBinding, saved)
+        XCTAssertNil(settings.applyShortcut(replacement))
+        XCTAssertNil(settings.shortcutRecovery)
+
+        let relaunched = AppSettings(defaults: defaults)
+        attempts.removeAll()
+        relaunched.registerShortcut = settings.registerShortcut
+        relaunched.startShortcut()
+        XCTAssertEqual(attempts, [replacement])
+        XCTAssertNil(relaunched.shortcutRecovery)
+    }
+
+    func testDefaultConflictDoesNotRegisterSameShortcutTwice() {
+        let settings = AppSettings(defaults: defaults)
+        var attempts: [HotKeyBinding] = []
+        settings.registerShortcut = { binding in
+            attempts.append(binding)
+            throw HotKeyError.registrationFailed(OSStatus(eventHotKeyExistsErr))
+        }
+        settings.startShortcut()
+        XCTAssertEqual(attempts, [.defaultBinding])
+        XCTAssertEqual(settings.shortcutRecovery, .unavailable)
+    }
+
     func testReturnActionDefaultsToLookupAndPersistsIndependently() {
         let settings = AppSettings(defaults: defaults)
         XCTAssertEqual(settings.returnAction, .lookUp)

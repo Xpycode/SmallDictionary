@@ -31,6 +31,20 @@ Builds from this source use the new name **æsh**.
 
 Requires macOS 15 or later (Apple silicon and Intel).
 
+## Upgrading from SmallDictionary
+
+The new app has a different filename, so copying it into Applications can leave both apps
+installed. Quit SmallDictionary first. If your version has no Quit button in Settings, open
+Activity Monitor, select SmallDictionary, click Stop and choose Quit. Wait for it to exit.
+Open `æsh.app` in `/Applications`. If æsh already opened with a warning about SmallDictionary,
+click Restart in æsh Settings once the old app has exited. Use only æsh from then on.
+If you added SmallDictionary to Login Items, remove that entry so it won't start again.
+
+Try your saved shortcut. It should open one lookup panel. Version 1.0.0 saved only the shortcut.
+Newer previews also saved the theme and Return key action. If the shortcut is unavailable,
+open æsh again in Finder to bring up Settings and choose a working shortcut. A temporary
+Option-Space fallback leaves your saved choice intact.
+
 ## Build from source
 
 The Xcode project and scheme retain the name `SmallDictionary` and produce `æsh.app`.

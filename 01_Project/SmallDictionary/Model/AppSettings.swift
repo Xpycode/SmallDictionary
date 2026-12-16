@@ -1,5 +1,6 @@
 import Foundation
 import Carbon.HIToolbox
+import os
 
 // MARK: - HotKeyBinding
 // A Carbon hotkey descriptor: keyCode is an HIToolbox virtual-key constant (e.g. kVK_Space = 49),
@@ -63,6 +64,68 @@ private enum SettingsKey {
 @MainActor
 final class AppSettings {
     static let shared = AppSettings()
+
+    enum OtherCopy {
+        case smallDictionary, ash
+    }
+
+    enum ShortcutRecovery: Equatable {
+        case usingDefault, unavailable
+        case otherCopy(OtherCopy)
+
+        var message: String {
+            switch self {
+            case .usingDefault:
+                "Your saved shortcut is unavailable. Use Option-Space for now or choose another shortcut."
+            case .unavailable:
+                "No lookup shortcut is active. Choose another shortcut above."
+            case .otherCopy(.smallDictionary):
+                "SmallDictionary is running. Quit it in Activity Monitor, then click Restart below."
+            case .otherCopy(.ash):
+                "Another copy of æsh is running. Quit this copy or close the other one and click Restart."
+            }
+        }
+    }
+
+    // A fallback applies only to this launch. Only the recorder may save a replacement.
+    private(set) var shortcutRecovery: ShortcutRecovery?
+
+    func startShortcut(otherCopy: OtherCopy? = nil) {
+        // The two products share a defaults domain. Restart after the old
+        // process exits to read its final preferences before registering.
+        if let otherCopy {
+            shortcutRecovery = .otherCopy(otherCopy)
+            return
+        }
+        guard let registerShortcut else {
+            shortcutRecovery = .unavailable
+            return
+        }
+        let logger = Logger(subsystem: "com.lucesumbrarum.SmallDictionary", category: "Shortcut")
+        do {
+            try registerShortcut(hotKeyBinding)
+            shortcutRecovery = nil
+            return
+        } catch {
+            logger.error("Saved shortcut registration failed: \(String(describing: error))")
+        }
+        guard hotKeyBinding.normalized != .defaultBinding else {
+            shortcutRecovery = .unavailable
+            return
+        }
+        do {
+            try registerShortcut(.defaultBinding)
+            shortcutRecovery = .usingDefault
+        } catch {
+            logger.error("Option-Space registration failed: \(String(describing: error))")
+            shortcutRecovery = .unavailable
+        }
+    }
+
+    func saveRegisteredShortcut(_ binding: HotKeyBinding) {
+        hotKeyBinding = binding
+        shortcutRecovery = nil
+    }
 
     // MARK: - Stored state
 
