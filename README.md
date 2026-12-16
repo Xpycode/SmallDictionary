@@ -1,11 +1,11 @@
-# SmallDictionary
+# æsh
 
 Offline German↔English word lookup for macOS. Press a hotkey anywhere, type a word in either
 language, and translations appear as you type. The dictionary ships inside the app, so it works
 without a network connection.
 
 <!-- SCREENSHOT PENDING (app redesign in progress). Planned: 03_Screenshots/panel.png
-![SmallDictionary's lookup panel showing translations for a German word](03_Screenshots/panel.png)
+![The æsh lookup panel showing translations for a German word](03_Screenshots/panel.png)
 -->
 
 ## Features
@@ -25,12 +25,15 @@ without a network connection.
 
 ## Download
 
-**[apps.lucesumbrarum.com/apps/smalldictionary.html](https://apps.lucesumbrarum.com/apps/smalldictionary.html)**:
-free, Developer ID signed and notarized DMG.
+The [current download](https://apps.lucesumbrarum.com/apps/smalldictionary.html) is
+SmallDictionary 1.0.0, a free, Developer ID signed and notarized DMG.
+Builds from this source use the new name **æsh**.
 
 Requires macOS 15 or later (Apple silicon and Intel).
 
 ## Build from source
+
+The Xcode project and scheme retain the name `SmallDictionary` and produce `æsh.app`.
 
 Requires Xcode 16+, [XcodeGen](https://github.com/yonaskolb/XcodeGen) and network access to
 `download.wikdict.com` for the one-time data download.

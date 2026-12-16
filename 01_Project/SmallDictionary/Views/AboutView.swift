@@ -8,13 +8,25 @@ struct AboutView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("About SmallDictionary")
-                    .font(.title3.weight(.semibold))
-                Text("Version \(version)")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+            HStack(spacing: 10) {
+                Image(nsImage: NSApplication.shared.applicationIconImage)
+                    .resizable()
+                    .frame(width: 64, height: 64)
+                    .padding(.leading, -6) // Align the tile inside the icon's transparent margin.
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(verbatim: AppIdentity.name)
+                        .font(.custom("Baskerville", fixedSize: 40))
+                        .tracking(-1)
+                        .accessibilityLabel("About \(AppIdentity.name)")
+                        .accessibilityAddTraits(.isHeader)
+                    Text("Version \(version)")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.bottom, 6)
 
             Text("Translations from [WikDict](https://wikdict.com), based on Wiktionary • [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)")
                 .font(.callout)
@@ -66,7 +78,7 @@ private struct DataCredits: NSViewRepresentable {
             view.textStorage?.setAttributedString(text)
         } catch {
             NSLog("Could not read WordInfoCredits.txt: %@", error.localizedDescription)
-            view.string = "Data credits could not be loaded. Please reinstall SmallDictionary."
+            view.string = "Data credits could not be loaded. Please reinstall \(AppIdentity.name)."
         }
         return scroll
     }

@@ -1,5 +1,9 @@
 # Tasks
 
+## Branding
+
+- [x] The user accepted [æsh and the final icon](sessions/2026-12-16.md#branding-acceptance) on December 16 (E3). Version 1.0.0 shipped as SmallDictionary with the ä placeholder.
+
 ## Synonym navigation
 
 - [x] Up Arrow and Down Arrow move by displayed row. Left Arrow and Right Arrow move by word in reading order. [Validation](sessions/2026-12-16.md#synonym-navigation). User accepted on December 16.
@@ -16,7 +20,7 @@
 [Offline typo suggestions](../IMPLEMENTATION_PLAN.md#typo-tasks) — 3/3 technical tasks complete.
 TS-3 performance/native validation passed; user accepted suggestion placement and keyboard flow on 2026-12-13 (TS-E1).
 [Spelling design](specs/offline-typo-suggestions.md) behavior/placement approved (UF-E2).
-Prior UI follow-up: 5/5 validated and accepted; UF-E1/AF-E1 complete. Historical E3 final icon open.
+Prior UI follow-up: 5/5 validated and accepted; UF-E1/AF-E1 complete.
 
 ## Accepted synonyms and origins
 
@@ -154,8 +158,6 @@ All v1 backlog items from the spec are now plan tasks (2.1 data pipeline, 2.2 ho
   1.0.0. It didn't work, and MousePlus apparently can't register Option-Space (the D-0005
   default). Rethink on either side: e.g. a URL scheme / `open -a` entry point or App Intent to
   open the panel without the hotkey, or a different default/secondary shortcut — or a fix in MousePlus.
-- App icon (02_Design) — decide design later (E3). 1.0.0 ships the script-drawn placeholder
-  (`scripts/make-icon.swift`).
 - LICENSE file choice for app code (data license is CC-BY-SA regardless) — user decision;
   more pressing since the repo went public 2026-12-10 (D-0007).
 - 2026-12-08 (wave 2, unconfirmed observation): WikDict headword noise — HTML markup

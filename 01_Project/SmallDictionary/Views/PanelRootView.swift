@@ -230,15 +230,16 @@ struct PanelRootView: View {
             Color(nsColor: PanelPalette.spine)
                 .frame(width: 56)
                 .overlay {
-                    Image(systemName: "book")
-                        .font(.system(size: 23, weight: .regular))
+                    Text("æ")
+                        .font(.custom("Baskerville-SemiBold", fixedSize: 41))
                         .foregroundStyle(Color(nsColor: PanelPalette.ivory))
+                        .offset(y: -2)
                 }
         case .indigoBookmark:
-            Text("ä")
-                .font(.system(size: 26, weight: .semibold))
+            Text("æ")
+                .font(.custom("Baskerville-SemiBold", fixedSize: 33))
                 .foregroundStyle(Color(nsColor: PanelPalette.paper))
-                .padding(.bottom, 10)
+                .offset(y: -7)
                 .frame(width: 36, height: 49)
                 .background(Color(nsColor: PanelPalette.accent))
                 .clipShape(Bookmark())

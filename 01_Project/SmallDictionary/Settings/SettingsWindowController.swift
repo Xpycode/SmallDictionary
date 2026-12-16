@@ -134,7 +134,7 @@ final class SettingsWindowController: NSObject {
             Logger(subsystem: "com.lucesumbrarum.SmallDictionary", category: "Restart")
                 .error("Could not start relaunch helper: \(error.localizedDescription)")
             let alert = NSAlert(error: error)
-            alert.messageText = "SmallDictionary couldn’t restart and is still running."
+            alert.messageText = "\(AppIdentity.name) couldn’t restart and is still running."
             alert.runModal()
             return
         }
@@ -152,7 +152,7 @@ final class SettingsWindowController: NSObject {
             backing: .buffered,
             defer: false
         )
-        window.title = "SmallDictionary Settings"
+        window.title = "\(AppIdentity.name) Settings"
         // Reopening Settings should follow the Space where it was requested.
         window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
         // AppKit must not release the NSWindow on close (LaunchAway pattern):

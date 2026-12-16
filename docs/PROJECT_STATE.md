@@ -1,7 +1,7 @@
 # Project State
 
 ## Identity
-- **SmallDictionary:** minimal macOS agent app for offline German↔English word lookup;
+- **æsh** (SmallDictionary project) is a macOS agent app for offline German↔English word lookup.
   Swift 6 / SwiftUI + AppKit; direct notarized distribution (Gumroad/site), like LaunchAway.
 - Agent app: no Dock or menu-bar icon. Global hotkey opens a small search panel;
   bundled WikDict translations and supplemental data (~66 MB together).
@@ -9,13 +9,13 @@
 ## Now
 - **Phase:** build — offline lookup. v1.0.0 remains released.
   <!-- Phase changed: 2026-12-11 -->
-- **Focus:** Settings and synonym improvements accepted.
-- **Artifact:** `04_Exports/SynonymRows/SmallDictionary.app`, Debug 1.0 build 1. Launched and accepted on the desktop.
-- **Next:** Confirm whether to keep the current ä app icon before release preparation. Settings Tab navigation remains deferred.
+- **Focus:** User accepted the æsh name and icon (E3). The project, scheme and bundle identifier stay unchanged.
+- **Artifact:** `04_Exports/AshBrand/æsh.app`, Debug 1.0 build 1. SynonymRows remains the last accepted desktop build.
+- **Next:** Commit the accepted branding and run `/check ship`. Check the upgrade from SmallDictionary to æsh, including saved shortcuts and themes. Settings Tab navigation remains deferred.
 - **Execution:** [Typo plan](../IMPLEMENTATION_PLAN.md#typo-tasks) 3/3 technical tasks verified. TS-E1 accepted.
-- **Blockers:** None for spelling. Final icon approval (E3) is open. Preferences feedback remains deferred.
+- **Blockers:** [Atlas recovery and cleanup](sessions/2026-12-16.md#branding-review) pending. Release verification remains open.
 - **Repo:** [SmallDictionary](https://github.com/Xpycode/SmallDictionary) on main. Accepted Settings and synonym changes are on GitHub. No new release.
-- **Current handoff:** [Accepted changes](sessions/2026-12-16.md#resume-after-push)
+- **Current handoff:** [Branding acceptance](sessions/2026-12-16.md#branding-acceptance)
 
 ## Recent
 - **2026-12-16:** User accepted the shortcut recorder, themes, Restart, Quit, whole-word headings and synonym navigation.

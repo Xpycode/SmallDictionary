@@ -163,8 +163,8 @@ text drawing in SuggestionList; Debug build and Atlas passed. Current artifact i
 
 - [x] **TS-E1: User accepts the fresh native suggestion trial.** On 2026-12-13 the user confirmed the layout and keyboard flow for maintenancee → maintenance felt right. Copy and close was checked separately in the [prior build trial](docs/sessions/2026-12-12.md#resume-return-key). Depends on TS-3. Requires user
   availability. Gates final product acceptance, not earlier tasks. Verify suggestions are useful and
-  explicit, placement readable and ordinary copy-and-close unchanged. Historical E3 final icon is
-  unrelated and remains open. Awaiting acceptance must not be reported as completed implementation.
+  explicit, placement readable and ordinary copy-and-close unchanged. E3 was accepted separately
+  on 2026-12-16. Awaiting acceptance must not be reported as completed implementation.
 
 ## Typo execution log
 
@@ -181,7 +181,7 @@ text drawing in SuggestionList; Debug build and Atlas passed. Current artifact i
 
 **Selected scope (2026-12-11):** user approved execution of all four UI follow-up tasks.
 **Progress:** 5/5 tasks complete (including the requested quick-dismiss follow-up); UF-E1/AF-E1 accepted by user; UF-E2 approved for planning on 2026-12-11.
-Prior AF-1–AF-3 and AF-E1 remain complete below; historical final-icon E3 remains open.
+Prior AF-1–AF-3 and AF-E1 remain complete below. E3 was accepted separately on 2026-12-16.
 
 ## UI follow-up goal and scope
 
@@ -527,7 +527,7 @@ use a unique result bundle for each test run. Atlas procedure comes from the ins
 > Repair scheduling errors while preserving task IDs, completed evidence and approved scope.
 > Task state/evidence is authoritative here; TASKS links here and holds backlog/inbox.
 
-**Progress:** 13/13 — v1.0.0 released 2026-12-10 (notarized DMG); external acceptance: E1, E2 met; E3 open (final icon; reworked placeholder shipped).
+**Progress:** 13/13 — v1.0.0 released 2026-12-10 (notarized DMG with placeholder icon). E1 and E2 met. E3 accepted 2026-12-16 for the next release.
 **Task states:** unchecked = pending / implemented-unverified / blocked (name gate);
 checked = complete with required evidence.
 
@@ -759,7 +759,8 @@ LaunchAway `Model/AppSettings.swift`, `onHotKeyChange` callback → rebind.
 - [x] **E2**: Notarization credentials/profile available (reuse LaunchAway keychain profile)
   - Depends: 5.2 attempt; gates its completion
   - **Met 2026-12-10 (M1 Max):** account-wide `Manifest` keychain profile verified (`notarytool history` OK); run with `NOTARY_PROFILE=Manifest`.
-- [ ] **E3**: Final icon/branding decision (user supplies or approves design; placeholder until then)
+- [x] **E3**: Final icon/branding decision
+  - **Met 2026-12-16.** User selected and accepted [lowercase æsh](docs/sessions/2026-12-16.md#branding-acceptance). Release verification remains separate.
   - Gates: Gumroad-quality release; not internal verification tasks
 
 ---

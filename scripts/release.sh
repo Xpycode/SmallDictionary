@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# release.sh — build, sign, notarize, staple, and package SmallDictionary as a DMG.
+# release.sh — build, sign, notarize, staple, and package æsh as a DMG.
 #
 # SmallDictionary ships as a Developer ID, non-sandboxed, Hardened-Runtime agent
 # app (LSUIElement). Like LaunchAway, it is built from the command line via
@@ -31,7 +31,8 @@
 set -euo pipefail
 
 # ── Config (override via env) ───────────────────────────────────────────────
-APP_NAME="SmallDictionary"
+APP_NAME="æsh"
+PROJECT_NAME="SmallDictionary"
 SCHEME="SmallDictionary"
 NOTARY_PROFILE="${NOTARY_PROFILE:-SmallDictionary}"   # notarytool keychain profile name
 # Auto-detected below; override to pin a specific identity.
@@ -83,7 +84,7 @@ die() { printf '\033[1;31m✗ %s\033[0m\n' "$*" >&2; exit 1; }
 
 # ── Preflight ───────────────────────────────────────────────────────────────
 b "Preflight checks"
-check_resources "$PROJECT_DIR/$APP_NAME/Resources"
+check_resources "$PROJECT_DIR/$PROJECT_NAME/Resources"
 
 command -v xcodegen >/dev/null || die "xcodegen not found (brew install xcodegen)"
 command -v xcodebuild >/dev/null || die "xcodebuild not found (install Xcode)"
@@ -120,7 +121,7 @@ b "Archiving (Release, Developer ID, Hardened Runtime)"
 rm -rf "$BUILD_DIR"
 mkdir -p "$BUILD_DIR"
 xcodebuild archive \
-  -project "$PROJECT_DIR/$APP_NAME.xcodeproj" \
+  -project "$PROJECT_DIR/$PROJECT_NAME.xcodeproj" \
   -scheme "$SCHEME" \
   -configuration Release \
   -destination 'generic/platform=macOS' \
