@@ -1,5 +1,9 @@
 # Tasks
 
+## Synonym navigation
+
+- [x] Up Arrow and Down Arrow move by displayed row. Left Arrow and Right Arrow move by word in reading order. [Validation](sessions/2026-12-16.md#synonym-navigation). User accepted on December 16.
+
 ## Two-column navigation
 
 - [x] Original words on the left are selectable. Press Up Arrow or Down Arrow or click a result to begin browsing. Use plain Left Arrow and Right Arrow to switch columns, with Up Arrow and Down Arrow moving within the selected column. By default Return looks up the selection and Command-Return copies it and closes. Respect the existing Return key preference. [User feedback](sessions/2026-12-14.md#resume)
@@ -97,20 +101,21 @@ The approved 608 × 68 pt design is implemented in both appearances. The user li
 
 ## Backlog
 
-- 2026-12-12 · Add Quit and Restart to SmallDictionary. Check LaunchAway and Aloft
-  for the existing controls and related actions to match. If Aloft is the reference
-  and LaunchAway lacks those actions, add them to LaunchAway too.
-- 2026-12-12 · Shorten long English synonym headings at a word boundary. The 120-character
-  importer limit leaves one bank sense ending in “centrif…”. [Evidence](trials/wordinfo-validation.md).
+- 2026-12-12 · LaunchAway follow-up remains open. Aloft has Restart and Quit, and no matching controls were found in LaunchAway. [SmallDictionary implementation and verification](sessions/2026-12-16.md#restart-and-quit) completed and accepted on December 16.
+
+### Completed follow-up
+
+- [x] Shorten long English synonym headings at word boundaries. [Verified with bank](sessions/2026-12-16.md#synonym-headings) against the [original report](trials/wordinfo-validation.md).
 
 ### Historical backlog (superseded by plan tasks)
 All v1 backlog items from the spec are now plan tasks (2.1 data pipeline, 2.2 hotkey,
 2.3 panel, 3.1 lookup engine, 3.2 search UI, 3.3 settings/about, 4.1 integration,
 4.2 placeholder icon, 5.1 verification, 5.2 release pipeline).
 
-- [ ] **Align shortcut recording (2026-12-12).** Keep click-to-record. Replace the monospaced lookup button with the centered field and move reset alongside it. Verify reset restores Option-Space. See the [LLM-UsageStatus recorder standard](</Users/sim/ProgrammingProjects/0-DIRECTIONS/__DIRECTIONS/33_app-minimums.md#macos-shortcut-recorder>).
+- [x] **Align shortcut recording (2026-12-12).** [Verified 2026-12-15](sessions/2026-12-15.md#shortcut-recorder). [User accepted 2026-12-16](sessions/2026-12-16.md#progress). Keep click-to-record. Replace the monospaced lookup button with the centered field and move reset alongside it. Verify reset restores Option-Space. See the [LLM-UsageStatus recorder standard](</Users/sim/ProgrammingProjects/0-DIRECTIONS/__DIRECTIONS/33_app-minimums.md#macos-shortcut-recorder>).
 
 ## Inbox
+- **Settings Tab navigation (2026-12-16, log only for later).** The first Tab focuses the shortcut recorder. Further Tab presses leave focus there instead of advancing to the next control. [User report](sessions/2026-12-16.md#theme-acceptance). Not independently reproduced.
 - Preferences follow-up (2026-12-11, user requested **log only for later**):
   - Command-Comma clarification: Settings opened behind other windows and stayed inactive.
     Targeted correction implemented after user report: dismiss panel before showing/activating Settings,
