@@ -205,7 +205,7 @@ struct SearchField: NSViewRepresentable {
                 guard !textView.hasMarkedText(),
                       NSApp.currentEvent?.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty != false
                 else { return false }
-                return viewModel?.switchColumn(toHeadwords: commandSelector == #selector(NSResponder.moveLeft(_:))) == true
+                return viewModel?.moveHorizontally(left: commandSelector == #selector(NSResponder.moveLeft(_:))) == true
             case #selector(NSResponder.moveDown(_:)):
                 guard !textView.hasMarkedText() else { return false }
                 onMoveDown?()

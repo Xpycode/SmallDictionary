@@ -8,7 +8,7 @@ import os
 //   HotKeyService ──toggle──▶ LookupPanelController ──hosts──▶ PanelRootView
 //        ▲                          │ onDismiss                 (SearchField /
 //        │ rebind                    ▼                          ResultsList /
-//   AppSettings.onHotKeyChange   viewModel.panelDidHide()      EmptyStateView)
+//   AppSettings.registerShortcut   viewModel.panelDidHide()      EmptyStateView)
 //        ▲
 //   SettingsWindowController (recorder writes AppSettings.shared directly)
 //
@@ -109,8 +109,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // but a binding that cannot register at all must not leave the app
         // without a summon hotkey.
         registerHotKey(AppSettings.shared.hotKeyBinding)
-        AppSettings.shared.onHotKeyChange = { [weak self] binding in
-            self?.registerHotKey(binding)
+        AppSettings.shared.registerShortcut = { [weak self] binding in
+            guard let self else { throw CocoaError(.userCancelled) }
+            try self.hotKeyService.rebind(binding) { [weak self] in
+                self?.panelController.toggle()
+            }
         }
 
         #if DEBUG
@@ -120,6 +123,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         #endif
 
+        if ProcessInfo.processInfo.arguments.contains(SettingsWindowController.restartArgument) {
+            settingsWindowController.show()
+        }
         Self.logger.info("SmallDictionary launched.")
     }
 

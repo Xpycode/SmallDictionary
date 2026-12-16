@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import os
 
 // MARK: - SettingsWindow
 
@@ -14,7 +15,30 @@ import SwiftUI
 @MainActor
 private final class SettingsWindow: NSWindow {
 
+    override func sendEvent(_ event: NSEvent) {
+        if let field = firstResponder as? ShortcutRecorderField, field.isRecording {
+            if event.type == .keyDown {
+                field.keyDown(with: event)
+                return
+            }
+            if event.type == .leftMouseDown,
+               !field.bounds.contains(field.convert(event.locationInWindow, from: nil)) {
+                field.cancelRecording()
+            }
+        }
+        super.sendEvent(event)
+    }
+
+    override func resignKey() {
+        (firstResponder as? ShortcutRecorderField)?.cancelRecording()
+        super.resignKey()
+    }
+
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if let field = firstResponder as? ShortcutRecorderField, field.isRecording, event.type == .keyDown {
+            field.keyDown(with: event)
+            return true
+        }
         let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
         if modifiers == .command, event.charactersIgnoringModifiers?.lowercased() == "w" {
             performClose(self)
@@ -36,11 +60,7 @@ private final class SettingsWindow: NSWindow {
 /// controller hosts `SettingsView` in a plain NSWindow. The window is created
 /// lazily on first `show()` and reused for the app's lifetime.
 ///
-/// Wave 4 wiring: the coordinator holds one instance and calls `show()` (or
-/// `toggle()`) from the panel's gear button. Nothing else is required — the
-/// hotkey recorder inside the window writes validated bindings straight to
-/// `AppSettings.shared.hotKeyBinding`, and wave 4's AppDelegate observes
-/// `onHotKeyChange` to re-register the Carbon hotkey.
+/// Settings commits a shortcut only after successful global registration.
 @MainActor
 final class SettingsWindowController: NSObject {
 
@@ -91,11 +111,43 @@ final class SettingsWindowController: NSObject {
         if isVisible { hide() } else { show() }
     }
 
+    static let restartArgument = "--reopen-settings"
+
+    private static func restart() {
+        // Wait for this instance to release its Carbon shortcut. Keep the
+        // bundle path as a separate argument, even when it contains quotes.
+        let helper = Process()
+        helper.executableURL = URL(fileURLWithPath: "/bin/sh")
+        helper.arguments = ["-c", """
+            remaining=200
+            while kill -0 "$1" 2>/dev/null; do
+                [ "$remaining" -gt 0 ] || exit 1
+                remaining=$((remaining - 1))
+                /bin/sleep 0.05
+            done
+            exec /usr/bin/open -n "$2" --args "$3"
+            """, "SmallDictionary-restart", String(ProcessInfo.processInfo.processIdentifier),
+            Bundle.main.bundlePath, restartArgument]
+        do {
+            try helper.run()
+        } catch {
+            Logger(subsystem: "com.lucesumbrarum.SmallDictionary", category: "Restart")
+                .error("Could not start relaunch helper: \(error.localizedDescription)")
+            let alert = NSAlert(error: error)
+            alert.messageText = "SmallDictionary couldn’t restart and is still running."
+            alert.runModal()
+            return
+        }
+        NSApp.terminate(nil)
+        // A cancelled termination must never leave a later relaunch pending.
+        if helper.isRunning { helper.terminate() }
+    }
+
     // MARK: - Window construction
 
     private func makeWindow() -> SettingsWindow {
         let window = SettingsWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 520, height: 510),
+            contentRect: NSRect(x: 0, y: 0, width: 520, height: 585),
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
             backing: .buffered,
             defer: false
@@ -110,9 +162,12 @@ final class SettingsWindowController: NSObject {
         window.isReleasedWhenClosed = false
         // Mirrors the SwiftUI minimum in SettingsView so the window and its
         // content never fight over the smallest legal size.
-        window.contentMinSize = NSSize(width: 480, height: 470)
+        window.contentMinSize = NSSize(width: 480, height: 545)
 
-        let hostingView = NSHostingView(rootView: SettingsView())
+        let hostingView = NSHostingView(rootView: SettingsView(
+            onRestart: Self.restart,
+            onQuit: { NSApp.terminate(nil) }
+        ))
         // Track the window as it resizes so the SwiftUI content fills the frame.
         hostingView.autoresizingMask = [.width, .height]
         window.contentView = hostingView

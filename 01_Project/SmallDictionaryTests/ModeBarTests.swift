@@ -11,7 +11,13 @@ final class ModeBarTests: XCTestCase {
             keys.map { key in
                 WordInfo(key: key, groups: includeTerms ? [
                     .init(id: 1, gloss: nil, terms: [
-                        .init(id: 1, text: "Sitzbank", tag: nil, relation: .synonym)
+                        .init(id: 1, text: "Parkbank", tag: "regional", relation: .synonym),
+                        .init(id: 2, text: "Sitzbank", tag: nil, relation: .synonym)
+                    ]),
+                    .init(id: 2, gloss: "Finance", terms: [
+                        .init(id: 1, text: "Bankhaus", tag: nil, relation: .synonym),
+                        .init(id: 2, text: "Geldhaus", tag: nil, relation: .similar),
+                        .init(id: 3, text: "Sparkasse", tag: nil, relation: .similar)
                     ])
                 ] : [], origins: [.init(id: 1, text: "Uncertain.", sourceTitle: "Bank")])
             }
@@ -30,6 +36,53 @@ final class ModeBarTests: XCTestCase {
         await model.searchTask?.value
         await model.wordInfoTask?.value
         return model
+    }
+
+    func testSynonymArrowsFollowRowsAndRememberColumnAcrossShortRows() async {
+        let model = await model()
+        let delegate = SearchField.Coordinator(viewModel: model)
+        delegate.onMoveDown = { model.moveSelectionDown() }
+        delegate.onMoveUp = { model.moveSelectionUp() }
+        let field = PanelSearchField()
+        let editor = NSTextView()
+        func press(_ selector: Selector, _ expected: String, line: UInt = #line) {
+            XCTAssertTrue(delegate.control(field, textView: editor, doCommandBy: selector), line: line)
+            XCTAssertEqual(model.footerAction, .copyAndLookUp(expected), line: line)
+        }
+        let left = #selector(NSResponder.moveLeft(_:)), right = #selector(NSResponder.moveRight(_:))
+        let up = #selector(NSResponder.moveUp(_:)), down = #selector(NSResponder.moveDown(_:))
+        XCTAssertTrue(model.selectMode(.synonyms))
+        press(left, "Parkbank")
+        press(up, "Parkbank")
+        press(right, "Sitzbank")
+        press(down, "Bankhaus")
+        press(down, "Sparkasse")
+        press(down, "Sparkasse")
+        press(right, "Sparkasse")
+        press(up, "Bankhaus")
+        press(up, "Sitzbank")
+        press(right, "Bankhaus")
+        press(left, "Sitzbank")
+        press(left, "Parkbank")
+        press(down, "Bankhaus")
+        press(down, "Geldhaus")
+        XCTAssertTrue(model.selectMode(.origins))
+        XCTAssertFalse(delegate.control(field, textView: editor, doCommandBy: right))
+    }
+
+    func testSynonymsFollowWrappingAndClickResetsPreferredColumn() async throws {
+        let model = await model()
+        XCTAssertTrue(model.selectMode(.synonyms))
+        model.moveSelectionDown(width: 150)
+        XCTAssertEqual(model.selectedTarget?.text, "Sitzbank")
+        model.moveSelectionUp(width: 150)
+        XCTAssertEqual(model.selectedTarget?.text, "Parkbank")
+        XCTAssertTrue(model.moveHorizontally(left: false))
+        model.moveSelectionDown()
+        XCTAssertEqual(model.selectedTarget?.text, "Bankhaus")
+        model.selectTarget(try XCTUnwrap(model.selectedTargetID))
+        model.moveSelectionDown()
+        XCTAssertEqual(model.selectedTarget?.text, "Geldhaus")
     }
 
     func testEditorTabsSkipDisabledModeAndPassThroughWithoutBar() async {

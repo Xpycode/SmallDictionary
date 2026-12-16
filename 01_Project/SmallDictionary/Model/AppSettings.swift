@@ -34,9 +34,22 @@ struct HotKeyBinding: Equatable, Sendable {
     }
 }
 
+enum PanelTheme: String, CaseIterable, Sendable {
+    case indigoBookmark, bookSpine, languagePair
+
+    var title: String {
+        switch self {
+        case .indigoBookmark: "Indigo bookmark"
+        case .bookSpine: "Book spine"
+        case .languagePair: "Language pair"
+        }
+    }
+}
+
 // MARK: - UserDefaults keys
 
 private enum SettingsKey {
+    static let theme = "panelTheme"
     static let returnAction = "returnAction"
     static let hotKeyCode      = "hotKeyCode"
     static let hotKeyModifiers = "hotKeyModifiers"
@@ -44,8 +57,7 @@ private enum SettingsKey {
 
 // MARK: - AppSettings
 // @Observable singleton, main-actor bound, UserDefaults-backed.
-// Wave 4 (AppDelegate) will subscribe to onHotKeyChange to re-register the
-// Carbon event hotkey whenever the binding is changed from the Settings window.
+// Settings registers a proposed binding before persisting it.
 
 @Observable
 @MainActor
@@ -53,6 +65,10 @@ final class AppSettings {
     static let shared = AppSettings()
 
     // MARK: - Stored state
+
+    var theme: PanelTheme {
+        didSet { defaults.set(theme.rawValue, forKey: SettingsKey.theme) }
+    }
 
     var returnAction: ReturnAction {
         didSet { defaults.set(returnAction.rawValue, forKey: SettingsKey.returnAction) }
@@ -67,7 +83,7 @@ final class AppSettings {
     }
 
     // MARK: - Hook point
-    // Set by AppDelegate (Wave 4) so the hotkey service can re-register on change.
+    @ObservationIgnored var registerShortcut: ((HotKeyBinding) throws -> Void)?
     var onHotKeyChange: ((HotKeyBinding) -> Void)?
 
     // MARK: - Init
@@ -80,6 +96,8 @@ final class AppSettings {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        theme = defaults.string(forKey: SettingsKey.theme)
+            .flatMap(PanelTheme.init(rawValue:)) ?? .bookSpine
         returnAction = defaults.string(forKey: SettingsKey.returnAction)
             .flatMap(ReturnAction.init(rawValue:)) ?? .lookUp
         self.hotKeyBinding = Self.load(from: defaults)

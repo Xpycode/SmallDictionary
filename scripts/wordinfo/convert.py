@@ -104,6 +104,15 @@ def german(path, words):
     return groups
 
 
+def synonym_heading(definition):
+    gloss = " ".join(definition.split())
+    if len(gloss) <= 120:
+        return gloss or None
+    # Include the space at index 119 when the preceding word fits exactly.
+    prefix = gloss[:120].rpartition(" ")[0]
+    return prefix + "…" if prefix else None
+
+
 def english(path, words, forms):
     senses = defaultdict(list)
     members = defaultdict(list)
@@ -130,8 +139,7 @@ def english(path, words, forms):
                 node.clear()
             elif node.tag == "Synset":
                 key = node.attrib["id"]
-                gloss = " ".join(node.findtext("Definition", "").split())
-                definitions[key] = gloss[:119].rstrip() + "…" if len(gloss) > 120 else gloss or None
+                definitions[key] = synonym_heading(node.findtext("Definition", ""))
                 similar[key] = [r.attrib["target"] for r in node.findall("SynsetRelation")
                                 if r.attrib["relType"] == "similar"]
                 node.clear()

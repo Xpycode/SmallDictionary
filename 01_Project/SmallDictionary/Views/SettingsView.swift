@@ -5,14 +5,16 @@ import AppKit
 //
 // Content of the self-managed settings window. Under LSUIElement the SwiftUI
 // `Settings` scene is unreachable, so `SettingsWindowController` hosts this
-// view in a plain NSWindow (LaunchAway pattern). Two sections: the lookup
-// shortcut recorder and the About block.
+// view in a plain NSWindow (LaunchAway pattern). The theme and Return key
+// menus use the same AppKit control.
 //
 // Interactive controls are AppKit-backed (house rule): the recorder button
 // lives in HotKeyRecorderView, the reset button in AppKitButton below. Static
 // text is plain SwiftUI.
 
 struct SettingsView: View {
+    let onRestart: () -> Void
+    let onQuit: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
@@ -20,21 +22,37 @@ struct SettingsView: View {
 
             HStack(spacing: 10) {
                 Text("Return key")
-                ReturnActionMenu(selection: AppSettings.shared.returnAction)
+                SettingsMenu(label: "Return key", choices: ReturnAction.allCases,
+                             title: \.title, selection: AppSettings.shared.returnAction) {
+                    AppSettings.shared.returnAction = $0
+                }
                 Text("Command-Return: \(AppSettings.shared.returnAction.alternate.title)")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+            }
+
+            HStack(spacing: 10) {
+                Text("Theme")
+                SettingsMenu(label: "Theme", choices: PanelTheme.allCases,
+                             title: \.title, selection: AppSettings.shared.theme) {
+                    AppSettings.shared.theme = $0
+                }
             }
 
             Divider()
 
             AboutView()
 
-            Spacer(minLength: 0)
+            HStack(spacing: 10) {
+                Spacer(minLength: 0)
+                AppKitButton(title: "Restart", onClick: onRestart)
+                AppKitButton(title: "Quit", onClick: onQuit)
+            }
+            .fixedSize(horizontal: false, vertical: true)
         }
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .frame(minWidth: 480, minHeight: 470)
+        .frame(minWidth: 480, minHeight: 545)
     }
 
     // MARK: - Shortcut section
@@ -44,29 +62,20 @@ struct SettingsView: View {
             Text("Lookup shortcut")
                 .font(.title3.weight(.semibold))
 
-            // House rule: UI copy spells out key names ("Escape"), never glyphs.
-            Text("Press this keyboard combination in any application to summon the lookup panel. Click the field to change it; click again or press Escape to cancel.")
+            HotKeyRecorderView()
+            Text("Click the field or press Space when focused to change the shortcut. Press Escape to cancel.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-
-            HotKeyRecorderView()
-
-            AppKitButton(title: "Reset to Default (Option-Space)") {
-                // Assignment flows through AppSettings: it persists the binding
-                // and fires onHotKeyChange, which wave 4's AppDelegate uses to
-                // re-register the Carbon hotkey.
-                AppSettings.shared.hotKeyBinding = .defaultBinding
-            }
         }
     }
 }
 
 // MARK: - AppKitButton
 // AppKit-backed push button (house pattern: NSButton via NSViewRepresentable,
-// same shape as HotKeyRecordButton in HotKeyRecorderView.swift).
+// shared by Settings controls).
 
-private struct AppKitButton: NSViewRepresentable {
+struct AppKitButton: NSViewRepresentable {
     let title: String
     let onClick: () -> Void
 
@@ -106,34 +115,42 @@ private struct AppKitButton: NSViewRepresentable {
 // MARK: - Preview
 
 #Preview {
-    SettingsView()
-        .frame(width: 520, height: 460)
+    SettingsView(onRestart: {}, onQuit: {})
+        .frame(width: 520, height: 585)
 }
 
-private struct ReturnActionMenu: NSViewRepresentable {
-    let selection: ReturnAction
+private struct SettingsMenu<Choice>: NSViewRepresentable {
+    let label: String
+    let choices: [Choice]
+    let title: KeyPath<Choice, String>
+    let selection: Choice
+    let onChange: (Choice) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeNSView(context: Context) -> NSPopUpButton {
         let menu = NSPopUpButton(frame: .zero, pullsDown: false)
-        menu.addItems(withTitles: ReturnAction.allCases.map(\.title))
-        menu.setAccessibilityLabel("Return key")
+        menu.addItems(withTitles: choices.map { $0[keyPath: title] })
+        menu.setAccessibilityLabel(label)
         menu.target = context.coordinator
         menu.action = #selector(Coordinator.choose(_:))
         return menu
     }
 
     func updateNSView(_ menu: NSPopUpButton, context: Context) {
-        menu.selectItem(withTitle: selection.title)
+        menu.selectItem(withTitle: selection[keyPath: title])
+        context.coordinator.select = { index in
+            guard choices.indices.contains(index) else { return }
+            onChange(choices[index])
+        }
     }
 
     @MainActor
     final class Coordinator: NSObject {
+        var select: ((Int) -> Void)?
+
         @objc func choose(_ menu: NSPopUpButton) {
-            let actions = ReturnAction.allCases
-            guard actions.indices.contains(menu.indexOfSelectedItem) else { return }
-            AppSettings.shared.returnAction = actions[menu.indexOfSelectedItem]
+            select?(menu.indexOfSelectedItem)
         }
     }
 }

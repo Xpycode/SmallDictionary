@@ -9,13 +9,44 @@ final class PanelPresentationTests: XCTestCase {
         LookupResult(lang: lang, headword: word, translations: translations, maxScore: nil, relImportance: nil)
     }
 
+    func testThemeContrastInBothAppearances() throws {
+        func luminance(_ color: NSColor) -> CGFloat {
+            func linear(_ value: CGFloat) -> CGFloat {
+                value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
+            }
+            return 0.2126 * linear(color.redComponent) + 0.7152 * linear(color.greenComponent)
+                + 0.0722 * linear(color.blueComponent)
+        }
+        for theme in PanelTheme.allCases {
+            let colors = PanelPalette.palette(for: theme)
+            for name in [NSAppearance.Name.aqua, .darkAqua] {
+                let appearance = try XCTUnwrap(NSAppearance(named: name))
+                appearance.performAsCurrentDrawingAppearance {
+                    guard let paper = colors.paper.usingColorSpace(.sRGB),
+                          let selection = colors.selection.usingColorSpace(.sRGB),
+                          let selected = paper.blended(withFraction: selection.alphaComponent,
+                                                       of: selection.withAlphaComponent(1))?.usingColorSpace(.sRGB)
+                    else { return XCTFail("Unresolved selection") }
+                    for (text, surface) in [(colors.ink, paper), (colors.secondary, paper),
+                                            (colors.accent, paper), (colors.ink, selected)] {
+                        guard let ink = text.usingColorSpace(.sRGB) else { return XCTFail("Unresolved ink") }
+                        let a = luminance(ink), b = luminance(surface)
+                        XCTAssertGreaterThanOrEqual((max(a, b) + 0.05) / (min(a, b) + 0.05), 4.5,
+                                                    "\(theme) in \(name)")
+                    }
+                }
+            }
+        }
+    }
+
     func testBookSpineAndSelectionInBothAppearances() throws {
+        let book = PanelPalette.palette(for: .bookSpine)
         for name in [NSAppearance.Name.aqua, .darkAqua] {
             let appearance = try XCTUnwrap(NSAppearance(named: name))
             appearance.performAsCurrentDrawingAppearance {
-                guard let paper = PanelPalette.paper.usingColorSpace(.sRGB),
-                      let accent = PanelPalette.accent.usingColorSpace(.sRGB),
-                      let selection = PanelPalette.selection.usingColorSpace(.sRGB) else {
+                guard let paper = book.paper.usingColorSpace(.sRGB),
+                      let accent = book.accent.usingColorSpace(.sRGB),
+                      let selection = book.selection.usingColorSpace(.sRGB) else {
                     return XCTFail("Panel colors must resolve in sRGB")
                 }
                 XCTAssertEqual(paper.redComponent, name == .aqua ? 0.98 : 0.15, accuracy: 0.01)

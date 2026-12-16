@@ -139,191 +139,196 @@ struct HotKeyFormatter {
     }
 }
 
-// MARK: - RecorderState
-
-private enum RecorderState: Equatable {
-    case idle
-    case recording
-    case error(String)
+extension AppSettings {
+    /// Recording and reset must both succeed at registration before saving.
+    func applyShortcut(_ proposed: HotKeyBinding) -> String? {
+        let binding = proposed.normalized
+        guard HotKeyService.isValid(binding) else {
+            return "Include Command, Option, Control or Shift with a regular key."
+        }
+        let name = HotKeyFormatter.displayKey(binding.keyCode)
+        if binding.modifiers == UInt32(cmdKey), [",", "W", "Q", "Space"].contains(name) {
+            return "This shortcut is reserved. Choose another combination."
+        }
+        if (binding.modifiers == UInt32(cmdKey | controlKey) && name == "D") ||
+            (binding.modifiers == UInt32(cmdKey | optionKey) && name == "Space") {
+            return "This shortcut is reserved for Dictionary or LaunchAway."
+        }
+        guard let registerShortcut else { return "Shortcut registration is unavailable." }
+        do {
+            try registerShortcut(binding)
+            hotKeyBinding = binding
+            return nil
+        } catch HotKeyError.registrationFailed(let status) {
+            if status == eventHotKeyExistsErr { return "Another app already uses this shortcut." }
+            return "Couldn’t register the shortcut (error \(status))."
+        } catch {
+            return "Couldn’t register the shortcut. \(error.localizedDescription)"
+        }
+    }
 }
 
-// MARK: - HotKeyRecorderView
-// Captures a key combo from the user and writes a validated HotKeyBinding to
-// AppSettings.shared.hotKeyBinding. Uses a local NSEvent monitor (fires only
-// while the Settings window is key — appropriate for a Settings-window recorder).
-// The interactive control is AppKit-backed (NSButton via NSViewRepresentable).
+extension HotKeyFormatter {
+    @MainActor static func displayKey(_ code: UInt32) -> String {
+        let fallback = keyName(for: code)
+        guard code <= UInt32(kVK_ANSI_Grave), code != UInt32(kVK_Space), code != UInt32(kVK_Return), code != UInt32(kVK_Tab),
+              let source = TISCopyCurrentASCIICapableKeyboardLayoutInputSource()?.takeRetainedValue(),
+              let raw = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData)
+        else { return fallback }
+        let data = Unmanaged<CFData>.fromOpaque(raw).takeUnretainedValue()
+        guard let bytes = CFDataGetBytePtr(data) else { return fallback }
+        return withExtendedLifetime(source) {
+            var dead: UInt32 = 0
+            var length = 0
+            var buffer = [UniChar](repeating: 0, count: 8)
+            let status = UCKeyTranslate(UnsafeRawPointer(bytes).assumingMemoryBound(to: UCKeyboardLayout.self),
+                UInt16(code), UInt16(kUCKeyActionDisplay), 0, UInt32(LMGetKbdType()),
+                OptionBits(kUCKeyTranslateNoDeadKeysMask), &dead, buffer.count, &length, &buffer)
+            guard status == noErr, length > 0 else { return fallback }
+            let key = String(utf16CodeUnits: buffer, count: length)
+            return key.uppercased()
+        }
+    }
+}
 
 struct HotKeyRecorderView: View {
-    @State private var state: RecorderState = .idle
-    @State private var monitor: Any?
-
-    private var settings: AppSettings { AppSettings.shared }
-
-    private var isRecording: Bool {
-        if case .recording = state { return true }
-        return false
-    }
-
-    // The whole control is the recorder: click to arm capture, click again (or
-    // Escape) to cancel. Idiomatic macOS shortcut recorder.
+    @State private var message: String?
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HotKeyRecordButton(
-                title: buttonTitle,
-                isRecording: isRecording,
-                onClick: { toggle() }
-            )
-            .frame(width: 240)
-
-            if case .error(let message) = state {
-                Text(message)
-                    .font(.caption)
-                    .foregroundStyle(.red)
+            HStack(spacing: 10) {
+                RecorderField(binding: AppSettings.shared.hotKeyBinding,
+                    onStart: { message = nil }, commit: apply)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 26)
+                AppKitButton(title: "Reset to Default") { apply(.defaultBinding) }
+                    .fixedSize()
+            }
+            if let message {
+                Text(message).font(.caption).foregroundStyle(.red)
                     .fixedSize(horizontal: false, vertical: true)
-                    .frame(width: 240, alignment: .leading)
             }
         }
-        .onDisappear { removeMonitor() }
     }
 
-    // MARK: - Button title
+    private func apply(_ binding: HotKeyBinding) {
+        message = AppSettings.shared.applyShortcut(binding)
+    }
+}
 
-    private var buttonTitle: String {
-        switch state {
-        case .idle:
-            return HotKeyFormatter.string(for: settings.hotKeyBinding)
-        case .recording:
-            return "Type a shortcut…"
-        case .error:
-            return "Invalid shortcut"
-        }
+private struct RecorderField: NSViewRepresentable {
+    let binding: HotKeyBinding
+    let onStart: () -> Void
+    let commit: (HotKeyBinding) -> Void
+
+    func makeNSView(context: Context) -> ShortcutRecorderField {
+        ShortcutRecorderField(frame: .zero)
     }
 
-    // MARK: - Recording lifecycle
+    func updateNSView(_ field: ShortcutRecorderField, context: Context) {
+        field.binding = binding
+        field.onStart = onStart
+        field.commit = commit
+    }
+}
 
-    private func toggle() {
-        if isRecording { stopRecording() } else { startRecording() }
+final class ShortcutRecorderField: NSView {
+    var binding = HotKeyBinding.defaultBinding { didSet { refresh() } }
+    var onStart: (() -> Void)?
+    var commit: ((HotKeyBinding) -> Void)?
+    private(set) var isRecording = false
+    private let label = NSTextField(labelWithString: "")
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        focusRingType = .exterior
+        wantsLayer = true
+        layer?.cornerRadius = 6
+        layer?.borderWidth = 1
+        label.alignment = .center
+        label.font = .systemFont(ofSize: 13)
+        label.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(label)
+        NSLayoutConstraint.activate([
+            label.centerYAnchor.constraint(equalTo: centerYAnchor),
+            label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 6),
+            label.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6)
+        ])
+        label.lineBreakMode = .byTruncatingMiddle
+        label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.button)
+        setAccessibilityLabel("Lookup shortcut")
+        DistributedNotificationCenter.default().addObserver(self, selector: #selector(refresh),
+            name: Notification.Name(kTISNotifySelectedKeyboardInputSourceChanged as String), object: nil)
+        refresh()
     }
 
+    required init?(coder: NSCoder) { fatalError("Unsupported") }
+
+    override var acceptsFirstResponder: Bool { true }
+    override var canBecomeKeyView: Bool { true }
+    override var wantsUpdateLayer: Bool { true }
+    override func updateLayer() {
+        layer?.backgroundColor = NSColor.controlBackgroundColor.cgColor
+        layer?.borderColor = (isRecording ? NSColor.controlAccentColor : NSColor.separatorColor).cgColor
+    }
+    override func viewDidChangeEffectiveAppearance() { needsDisplay = true }
+    override func hitTest(_ point: NSPoint) -> NSView? { super.hitTest(point) == nil ? nil : self }
+    override func mouseDown(with event: NSEvent) {
+        if isRecording { cancelRecording() } else { startRecording() }
+    }
+    override func accessibilityPerformPress() -> Bool {
+        startRecording()
+        return isRecording
+    }
+    override func becomeFirstResponder() -> Bool {
+        needsDisplay = true
+        return super.becomeFirstResponder()
+    }
+    override func resignFirstResponder() -> Bool {
+        cancelRecording()
+        return super.resignFirstResponder()
+    }
+    override var focusRingMaskBounds: NSRect { bounds }
+    override func drawFocusRingMask() {
+        NSBezierPath(roundedRect: bounds, xRadius: 6, yRadius: 6).fill()
+    }
     private func startRecording() {
-        state = .recording
-        installMonitor()
+        guard window?.makeFirstResponder(self) != false else { return }
+        isRecording = true
+        onStart?()
+        refresh()
     }
-
-    private func stopRecording() {
-        removeMonitor()
-        // Return to idle showing whatever is currently saved.
-        state = .idle
+    func cancelRecording() {
+        isRecording = false
+        refresh()
     }
-
-    private func installMonitor() {
-        guard monitor == nil else { return }
-        // NSEvent local monitors for .keyDown fire on the main thread.
-        // The @MainActor annotation makes Swift 6 strict-concurrency-safe: all
-        // state mutations happen on the main actor without extra hops.
-        monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown]) { @MainActor [self] event in
-            handleKeyDown(event: event)
+    override func keyDown(with event: NSEvent) {
+        let key = Int(event.keyCode)
+        let mask = HotKeyFormatter.carbonMask(from: event.modifierFlags)
+        guard isRecording else {
+            if mask == 0, !event.isARepeat, key == kVK_Space || key == kVK_Return {
+                startRecording()
+            } else {
+                super.keyDown(with: event)
+            }
+            return
         }
-    }
-
-    private func removeMonitor() {
-        if let m = monitor {
-            NSEvent.removeMonitor(m)
-            monitor = nil
+        guard !event.isARepeat else { return }
+        cancelRecording()
+        if key == kVK_Escape { return }
+        if key == kVK_Tab && (mask == 0 || mask == UInt32(shiftKey)) {
+            super.keyDown(with: event)
+            return
         }
+        commit?(HotKeyBinding(keyCode: UInt32(key), modifiers: mask))
     }
 
-    // MARK: - Key-down handler
-
-    // Returns nil (swallows the event) when a valid combo is accepted so it does
-    // not propagate to other responders. Returns the event unchanged on Escape so
-    // the window-level Cancel behaviour fires normally.
-    @MainActor
-    private func handleKeyDown(event: NSEvent) -> NSEvent? {
-        // Escape cancels recording without saving.
-        if event.keyCode == UInt16(kVK_Escape) {
-            stopRecording()
-            return event  // allow Escape to propagate (e.g. dismiss panel)
-        }
-
-        let keyCode = UInt32(event.keyCode)
-
-        // A modifier key pressed on its own does not complete a shortcut —
-        // swallow it and keep waiting for the real key.
-        if HotKeyService.isModifierKeyCode(keyCode) {
-            return nil
-        }
-
-        let carbonMod = HotKeyFormatter.carbonMask(from: event.modifierFlags)
-        let candidate = HotKeyBinding(keyCode: keyCode, modifiers: carbonMod)
-
-        if HotKeyService.isValid(candidate) {
-            settings.hotKeyBinding = candidate.normalized
-            stopRecording()
-            return nil  // swallow — combo must not leak to the app
-        } else if carbonMod == 0 {
-            // House rule: spell out modifier names in UI copy, never glyphs.
-            state = .error("Add at least one modifier key (Command, Option, Control, or Shift).")
-            removeMonitor()
-            return nil
-        } else {
-            state = .error("Combine the modifier with a regular key (not another modifier key).")
-            removeMonitor()
-            return nil
-        }
+    @objc private func refresh() {
+        label.stringValue = isRecording ? "Type shortcut…" :
+            HotKeyFormatter.modifierString(for: binding.modifiers) + HotKeyFormatter.displayKey(binding.keyCode)
+        label.textColor = isRecording ? .secondaryLabelColor : .labelColor
+        setAccessibilityValue(label.stringValue)
+        needsDisplay = true
     }
-}
-
-// MARK: - HotKeyRecordButton
-// AppKit-backed click-to-record control (house rule: interactive controls are
-// AppKit views, here NSButton wrapped in NSViewRepresentable).
-
-private struct HotKeyRecordButton: NSViewRepresentable {
-    let title: String
-    let isRecording: Bool
-    let onClick: () -> Void
-
-    func makeCoordinator() -> Coordinator {
-        Coordinator()
-    }
-
-    func makeNSView(context: Context) -> NSButton {
-        let button = NSButton(
-            title: title,
-            target: context.coordinator,
-            action: #selector(Coordinator.clicked(_:))
-        )
-        button.bezelStyle = .rounded
-        button.font = .monospacedSystemFont(ofSize: 13, weight: .medium)
-        button.setContentHuggingPriority(.required, for: .horizontal)
-        context.coordinator.onClick = onClick
-        return button
-    }
-
-    func updateNSView(_ button: NSButton, context: Context) {
-        context.coordinator.onClick = onClick
-        if button.title != title {
-            button.title = title
-        }
-        // While recording, show the keyboard-focus ring to signal capture mode.
-        button.focusRingType = isRecording ? .exterior : .none
-    }
-
-    // @MainActor: AppKit delivers target-action messages on the main thread,
-    // so the coordinator can hold MainActor state without an isolation hop.
-    @MainActor
-    final class Coordinator: NSObject {
-        var onClick: (() -> Void)?
-
-        @objc func clicked(_ sender: NSButton) {
-            onClick?()
-        }
-    }
-}
-
-// MARK: - Preview
-
-#Preview {
-    HotKeyRecorderView()
-        .padding(24)
 }

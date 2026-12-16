@@ -12,7 +12,25 @@ from unittest.mock import patch
 import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from wordinfo.convert import build
+from wordinfo.convert import build, synonym_heading
+
+
+class SynonymHeadingTests(unittest.TestCase):
+    def test_normalizes_whitespace_without_shortening_at_limit(self):
+        self.assertIsNone(synonym_heading("  "))
+        self.assertEqual(synonym_heading("a\n  " + "b" * 118), "a " + "b" * 118)
+
+    def test_bank_heading_ends_at_last_whole_word(self):
+        prefix = ("a slope in the turn of a road or track; the outside is higher "
+                  "than the inside in order to reduce the effects of")
+        self.assertEqual(synonym_heading(prefix + " centrifugal force"), prefix + "…")
+
+    def test_keeps_word_ending_just_before_ellipsis(self):
+        prefix = "a " + "b" * 117
+        self.assertEqual(synonym_heading(prefix + " more"), prefix + "…")
+
+    def test_no_partial_word_if_first_token_exceeds_limit(self):
+        self.assertIsNone(synonym_heading("x" * 121))
 
 
 class ImportTests(unittest.TestCase):

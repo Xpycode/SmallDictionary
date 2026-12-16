@@ -56,6 +56,7 @@ final class LookupViewModel {
     private(set) var selectedSuggestionID: String?
     private(set) var suggestionGeneration: UInt64 = 0
     private var browsingResults = false
+    private var preferredSynonymColumn: Int?
     private var lastTranslation: LookupPresentation.TargetID?
     private var selectionLookupPending = false
 
@@ -294,6 +295,7 @@ final class LookupViewModel {
 
     func selectTarget(_ id: LookupPresentation.TargetID) {
         guard hasCurrentResults, presentation.column(for: id).contains(where: { $0.id == id }) else { return }
+        preferredSynonymColumn = nil
         browsingResults = true
         selectedTargetID = id
         if !id.isHeadword { lastTranslation = id }
@@ -301,6 +303,18 @@ final class LookupViewModel {
 
     func resumeEditing() {
         browsingResults = false
+        preferredSynonymColumn = nil
+    }
+
+    func moveHorizontally(left: Bool) -> Bool {
+        guard mode == .synonyms else { return switchColumn(toHeadwords: left) }
+        guard hasCurrentResults else { return false }
+        let words = presentation.selectableTargets
+        guard let index = words.firstIndex(where: { $0.id == selectedTargetID }) else { return false }
+        preferredSynonymColumn = nil
+        let next = index + (left ? -1 : 1)
+        if words.indices.contains(next) { selectedTargetID = words[next].id }
+        return true
     }
 
     /// The initial highlight supports Return without taking arrows from the editor.
@@ -319,10 +333,10 @@ final class LookupViewModel {
         return true
     }
 
-    func moveSelectionDown() { moveSelection(by: 1) }
-    func moveSelectionUp() { moveSelection(by: -1) }
+    func moveSelectionDown(width: CGFloat = PanelPresentation.panelWidth) { moveSelection(by: 1, width: width) }
+    func moveSelectionUp(width: CGFloat = PanelPresentation.panelWidth) { moveSelection(by: -1, width: width) }
 
-    private func moveSelection(by offset: Int) {
+    private func moveSelection(by offset: Int, width: CGFloat) {
         if phase == .noMatch, !suggestions.isEmpty {
             let index: Int
             if let current = suggestions.firstIndex(where: { $0.id == selectedSuggestionID }) {
@@ -333,8 +347,21 @@ final class LookupViewModel {
             selectedSuggestionID = suggestions[index].id
             return
         }
+        guard hasCurrentResults else { return }
+        if mode == .synonyms {
+            let rows = PanelPresentation.layout(presentation, width: width).synonymRows
+            guard let id = selectedTargetID,
+                  let row = rows.firstIndex(where: { $0.contains(id) }),
+                  let column = rows[row].firstIndex(of: id),
+                  rows.indices.contains(row + offset) else { return }
+            let next = rows[row + offset]
+            let preferred = preferredSynonymColumn ?? column
+            preferredSynonymColumn = preferred
+            selectedTargetID = next[min(preferred, next.count - 1)]
+            return
+        }
         let targets = presentation.column(for: selectedTargetID)
-        guard hasCurrentResults, !targets.isEmpty else { return }
+        guard !targets.isEmpty else { return }
         browsingResults = true
         let current = targets.firstIndex { $0.id == selectedTargetID } ?? 0
         selectedTargetID = targets[min(max(current + offset, 0), targets.count - 1)].id

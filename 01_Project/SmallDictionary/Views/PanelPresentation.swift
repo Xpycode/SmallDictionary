@@ -40,6 +40,20 @@ enum PanelPresentation {
         var targets: [TargetFrame] = []
         var dividers: [CGRect] = []
         var height: CGFloat = 0
+
+        /// A tag or a multiline word changes height, but not the row's top.
+        var synonymRows: [[LookupPresentation.TargetID]] {
+            var rows: [[LookupPresentation.TargetID]] = []
+            var top: CGFloat?
+            for item in targets {
+                if item.frame.minY != top {
+                    top = item.frame.minY
+                    rows.append([])
+                }
+                rows[rows.count - 1].append(item.target.id)
+            }
+            return rows
+        }
     }
 
     static func attributes(size: CGFloat, bold: Bool = false, color: NSColor = PanelPalette.ink, prose: Bool = false) -> [NSAttributedString.Key: Any] {
@@ -196,7 +210,7 @@ enum PanelPresentation {
                         label(gloss, size: 13, bold: true)
                         y += 5
                     }
-                    // Keep the visual reading order identical to arrow-key navigation.
+                    // Horizontal navigation follows reading order, vertical follows row tops.
                     var relation: WordInfo.Relation?
                     var x: CGFloat = 16
                     var bottom = y

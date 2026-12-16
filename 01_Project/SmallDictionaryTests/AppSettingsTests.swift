@@ -1,3 +1,4 @@
+import AppKit
 import XCTest
 import Carbon.HIToolbox
 @testable import SmallDictionaryTestSupport
@@ -33,6 +34,25 @@ final class AppSettingsTests: XCTestCase {
         XCTAssertEqual(AppSettings(defaults: defaults).returnAction, .copy)
         settings.returnAction = .lookUp
         XCTAssertEqual(AppSettings(defaults: defaults).returnAction, .lookUp)
+    }
+
+    func testThemeDefaultsAndUnknownValuesUseBookSpine() {
+        XCTAssertEqual(AppSettings(defaults: defaults).theme, .bookSpine)
+        defaults.set("retired", forKey: "panelTheme")
+        XCTAssertEqual(AppSettings(defaults: defaults).theme, .bookSpine)
+    }
+
+    func testThemesPersistIndependentlyOfKeyboardSettings() {
+        let settings = AppSettings(defaults: defaults)
+        settings.returnAction = .copy
+        settings.onHotKeyChange = { _ in XCTFail("Theme must not register a shortcut") }
+        for theme in PanelTheme.allCases {
+            settings.theme = theme
+            let restored = AppSettings(defaults: defaults)
+            XCTAssertEqual(restored.theme, theme)
+            XCTAssertEqual(restored.returnAction, .copy)
+            XCTAssertEqual(restored.hotKeyBinding, .defaultBinding)
+        }
     }
 
     // MARK: - Defaults
@@ -124,5 +144,55 @@ final class AppSettingsTests: XCTestCase {
         XCTAssertNil(settings.onHotKeyChange)
         // Assigning the same value with no observer must not crash either.
         settings.hotKeyBinding = .defaultBinding
+    }
+
+    func testRegistrationAndResetOnlyPersistOnSuccess() {
+        let settings = AppSettings(defaults: defaults)
+        let custom = HotKeyBinding(keyCode: UInt32(kVK_ANSI_K), modifiers: UInt32(controlKey | optionKey))
+        var attempts: [HotKeyBinding] = []
+        settings.registerShortcut = { attempts.append($0) }
+        XCTAssertNil(settings.applyShortcut(custom))
+        XCTAssertEqual(AppSettings(defaults: defaults).hotKeyBinding, custom)
+        settings.registerShortcut = { _ in throw HotKeyError.registrationFailed(OSStatus(eventHotKeyExistsErr)) }
+        XCTAssertNotNil(settings.applyShortcut(.defaultBinding))
+        XCTAssertEqual(settings.hotKeyBinding, custom)
+        XCTAssertEqual(AppSettings(defaults: defaults).hotKeyBinding, custom)
+        settings.registerShortcut = { attempts.append($0) }
+        XCTAssertNil(settings.applyShortcut(.defaultBinding))
+        XCTAssertEqual(attempts, [custom, .defaultBinding])
+        XCTAssertEqual(AppSettings(defaults: defaults).hotKeyBinding, .defaultBinding)
+    }
+
+    func testReservedAndBareKeysCannotReplaceShortcut() {
+        let settings = AppSettings(defaults: defaults)
+        settings.registerShortcut = { _ in XCTFail("Should reject before registration") }
+        for mask in [0, cmdKey, optionKey | cmdKey] {
+            XCTAssertNotNil(settings.applyShortcut(.init(keyCode: UInt32(kVK_Space), modifiers: UInt32(mask))))
+        }
+        XCTAssertEqual(settings.hotKeyBinding, .defaultBinding)
+    }
+
+    func testRecorderActivationAndCancellation() throws {
+        let field = ShortcutRecorderField(frame: .zero)
+        var captured: [HotKeyBinding] = []
+        field.commit = { captured.append($0) }
+        func press(_ key: Int, _ flags: NSEvent.ModifierFlags = []) throws {
+            let event = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero,
+                modifierFlags: flags, timestamp: 0, windowNumber: 0, context: nil,
+                characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: UInt16(key)))
+            field.keyDown(with: event)
+        }
+        try press(kVK_Space)
+        XCTAssertTrue(field.isRecording)
+        try press(kVK_Escape)
+        XCTAssertFalse(field.isRecording)
+        XCTAssertTrue(field.accessibilityPerformPress())
+        _ = field.resignFirstResponder()
+        XCTAssertFalse(field.isRecording)
+        XCTAssertTrue(captured.isEmpty)
+        try press(kVK_Return)
+        try press(kVK_ANSI_K, [.control, .option])
+        XCTAssertEqual(captured, [.init(keyCode: UInt32(kVK_ANSI_K), modifiers: UInt32(controlKey | optionKey))])
+        XCTAssertFalse(field.isRecording)
     }
 }

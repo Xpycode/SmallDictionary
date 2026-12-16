@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Content of the lookup panel: one book spine and search row (icon +
+/// Content of the lookup panel: a themed search row (icon +
 /// large borderless field + small gear), and below it — only when there is
 /// something to show — a divider and the results list / empty state. Idle
 /// collapses to the bare bar; the panel grows with its content
@@ -42,7 +42,9 @@ struct PanelRootView: View {
     }
 
     /// Corner radius of the panel's clipped shape.
-    private static let cornerRadius: CGFloat = 10
+    private var cornerRadius: CGFloat {
+        AppSettings.shared.theme == .languagePair ? PanelPresentation.searchBarHeight / 2 : 10
+    }
 
     @State private var contentWidth: CGFloat = PanelPresentation.panelWidth
     @State private var measuredFooterHeight: CGFloat = PanelPresentation.footerHeight
@@ -59,7 +61,7 @@ struct PanelRootView: View {
 
     var body: some View {
         // Continuous rounded shape — must be the same radius the panel clips to.
-        let panelShape = RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)
+        let panelShape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
 
         ZStack {
             panelShape.fill(Color(nsColor: PanelPalette.paper))
@@ -121,6 +123,9 @@ struct PanelRootView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // Native controls cache their initial colors. Settings dismisses the
+        // panel, so remount them on theme changes while retaining the model.
+        .id(AppSettings.shared.theme)
         .clipShape(panelShape)
         .background {
             GeometryReader { geometry in
@@ -219,8 +224,9 @@ struct PanelRootView: View {
 
     // MARK: - Search row
 
-    private var searchRow: some View {
-        HStack(spacing: 18) {
+    @ViewBuilder private var themeMark: some View {
+        switch AppSettings.shared.theme {
+        case .bookSpine:
             Color(nsColor: PanelPalette.spine)
                 .frame(width: 56)
                 .overlay {
@@ -228,12 +234,39 @@ struct PanelRootView: View {
                         .font(.system(size: 23, weight: .regular))
                         .foregroundStyle(Color(nsColor: PanelPalette.ivory))
                 }
+        case .indigoBookmark:
+            Text("ä")
+                .font(.system(size: 26, weight: .semibold))
+                .foregroundStyle(Color(nsColor: PanelPalette.paper))
+                .padding(.bottom, 10)
+                .frame(width: 36, height: 49)
+                .background(Color(nsColor: PanelPalette.accent))
+                .clipShape(Bookmark())
+                .frame(maxHeight: .infinity, alignment: .top)
+                .padding(.leading, 21)
+        case .languagePair:
+            Text("DE ↔ EN")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(Color(nsColor: PanelPalette.accent))
+                .fixedSize()
+                .padding(.leading, 23)
+                .padding(.trailing, 18)
+                .frame(height: 30)
+                .overlay(alignment: .trailing) {
+                    Rectangle().fill(Color(nsColor: PanelPalette.secondary).opacity(0.35)).frame(width: 1)
+                }
+        }
+    }
+
+    private var searchRow: some View {
+        HStack(spacing: 18) {
+            themeMark
                 .accessibilityHidden(true)
 
             SearchField(
                 viewModel: viewModel,
-                onMoveUp: { viewModel.moveSelectionUp() },
-                onMoveDown: { viewModel.moveSelectionDown() },
+                onMoveUp: { viewModel.moveSelectionUp(width: contentWidth) },
+                onMoveDown: { viewModel.moveSelectionDown(width: contentWidth) },
                 onConfirm: onConfirm,
                 shortcutHelp: footerAccessibilityLabel,
                 onOpenSettings: onOpenSettings,
@@ -244,6 +277,19 @@ struct PanelRootView: View {
                 .frame(width: 24, height: 24)
         }
         .padding(.trailing, 18)
+    }
+}
+
+private struct Bookmark: Shape {
+    func path(in rect: CGRect) -> Path {
+        Path { path in
+            path.move(to: rect.origin)
+            path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
+            path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
+            path.addLine(to: CGPoint(x: rect.midX, y: rect.maxY - 10))
+            path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
+            path.closeSubpath()
+        }
     }
 }
 

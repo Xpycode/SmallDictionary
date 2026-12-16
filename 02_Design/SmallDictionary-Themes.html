@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SmallDictionary · Theme study</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#303238;color:#fafafc;font:15px -apple-system,BlinkMacSystemFont,system-ui,sans-serif}
+main{width:min(1264px,94%);margin:clamp(20px,4vh,48px) auto}
+header,nav,.heading,.bar,footer,.pair,.mark{display:flex;align-items:center}
+header,.heading{justify-content:space-between}
+h1{font-size:23px;letter-spacing:-.7px;margin:0}
+p{margin:6px 0 0;color:#c9cbd3;font-size:14px}
+nav{background:#222329;padding:4px;border-radius:10px;gap:3px}
+button{color:inherit;background:none;border:0;font:inherit;cursor:pointer}
+nav button{padding:7px 15px;border-radius:7px;font-size:14px}
+nav button[aria-pressed=true]{background:#555861;box-shadow:0 2px 6px #0003}
+button:focus-visible{outline:3px solid #8abbff;outline-offset:3px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,608px));justify-content:space-between;gap:24px}
+.labels{margin:28px 0 0;color:#d6d7dc;font-size:13px;font-weight:600;letter-spacing:.04em}
+section{margin:17px 0 23px}
+.heading{width:100%;text-align:left;padding:0 0 10px;font-weight:600;gap:10px;justify-content:flex-start}
+.heading small{font-size:12px;font-weight:500;color:#c4c6cf}
+.heading:before{content:'';border:solid #cccfd8;border-width:0 1.5px 1.5px 0;width:6px;height:6px;transform:rotate(-45deg);margin:0 4px}
+.heading[aria-expanded=true]:before{transform:rotate(45deg) translateY(-2px)}
+.panel{color:var(--ink);background:var(--paper);border-radius:11px;overflow:hidden;box-shadow:0 8px 18px #0003,0 1px 3px #0002,0 0 0 1px #ffffff18;align-self:start}
+.book{--paper:#faf5eb;--ink:#2b2421;--accent:#873345}
+.book.dark{--paper:#262426;--ink:#faf5eb;--accent:#f28ca1}
+.indigo{--paper:#f5f5ff;--ink:#202036;--accent:#5147cb}
+.indigo.dark{--paper:#1e1e33;--ink:#f4f3ff;--accent:#9998ff}
+.language{--paper:#fffaf0;--ink:#28221c;--accent:#935500;border-radius:34px}
+.language.dark{--paper:#242123;--ink:#fff9ed;--accent:#ffbe28}
+.bar{height:68px;font-size:19px;gap:18px;padding-right:20px;cursor:pointer}
+.bar .query{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.query:after{content:'';border-right:2px solid var(--accent);margin-left:1px}
+.empty .query:before{content:'';border-left:2px solid var(--accent);margin-right:2px}
+.empty .query:after{content:'Look up a word…';opacity:.68;border:none;margin:0}
+.mark{justify-content:center;flex:none}
+.book .mark{width:56px;height:100%;background:#873345;color:#faf5eb}
+.indigo .mark{margin-left:21px;width:36px;height:49px;align-self:flex-start;background:#6057de;color:white;clip-path:polygon(0 0,100% 0,100% 100%,50% 80%,0 100%);font-size:26px;font-weight:650;padding-bottom:10px}
+.indigo.dark .mark{background:#9391ff;color:#181932}
+.language .mark{margin-left:23px;padding-right:18px;height:30px;border-right:1px solid #998e8066;color:var(--accent);font-size:15px;font-weight:650}
+.gear{opacity:.7;width:19px}
+.body,footer{border-top:1px solid color-mix(in srgb,var(--ink) 10%,transparent)}
+.body{padding:17px 16px 13px;font-size:15px}
+.meta{margin:0 8px 10px;font-size:12px;line-height:1.45;opacity:.8}
+.pair{align-items:flex-start}
+.cell{flex:1;min-width:0;padding:8px 12px;line-height:20px;border-radius:8px;text-align:left;overflow-wrap:anywhere}
+.cell:hover{background:color-mix(in srgb,var(--ink) 7%,transparent)}
+.cell.active{background:color-mix(in srgb,var(--accent) 19%,transparent)}
+footer{min-height:44px;justify-content:center;gap:7px;font-size:11px;padding:8px 14px;flex-wrap:wrap}
+kbd{font:inherit;font-weight:600;border-radius:4px;padding:3px 6px;background:color-mix(in srgb,var(--ink) 13%,transparent)}
+kbd:nth-of-type(2){margin-left:10px}
+[hidden]{display:none!important}
+.hint{border-top:1px solid #ffffff20;padding-top:16px;font-size:13px}
+@media(max-width:900px){header{align-items:flex-start;gap:16px;flex-direction:column}.grid{grid-template-columns:1fr;gap:14px}.labels{display:none}main{max-width:608px}.bar{gap:12px}.language .mark{margin-left:15px;padding-right:10px}.cell{padding:7px}.body{padding:14px 9px}.heading{margin-top:24px}}
+</style>
+<main>
+<header><div><h1>SmallDictionary</h1><p>Choose a theme name to compare its light and dark panels.</p></div>
+<nav aria-label="Lookup state"><button data-mode="empty">Empty</button><button data-mode="results">Results</button><button data-mode="all">All results</button></nav></header>
+<div class="grid labels"><span>Light</span><span>Dark</span></div>
+<div id="themes"></div>
+<p class="hint">Select a word to compare the highlight across panels. This preview uses sample results and leaves your app settings unchanged.</p>
+</main>
+<script>
+const themes = [['indigo','Indigo bookmark','ä'],['book','Book spine','<svg width="26" height="26" viewBox="0 0 26 26" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M13 6Q8 2 2 5V22Q8 19 13 23Q18 19 24 22V5Q18 2 13 6V23"/></svg>'],['language','Language pair','DE ↔ EN']]
+const gear='<svg class="gear" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M10 2h4l.6 2.7 2.2.9 2.3-1.4 2.7 2.7-1.4 2.3.9 2.2 2.2.5v3.2l-2.7.5-.9 2.1 1.2 2-2.8 2.6-2-1.4-2.1.8-.5 2.4h-3.5l-.6-2.6-2.2-.9-2.1 1.3-2.7-2.8 1.5-2.3-.9-2.1L1 14v-3.6l2.5-.6.9-2.2-1.2-2 2.6-2.5L8 4.5l1.5-.5Z" transform="translate(1 0) scale(.91)"/><circle cx="12" cy="12" r="3.6"/></svg>'
+const pairs=[['maintenance','Instandhaltung'],['','Wartung'],['','Unterhalt'],['maintenance-free','wartungsfrei'],['maintenance costs','Wartungskosten']]
+let mode='results', selected='book', word='maintenance'
+const root=document.querySelector('#themes')
+for(const [id,title,mark] of themes){
+ const section=document.createElement('section')
+ section.id=id
+ section.innerHTML='<button class="heading" aria-controls="'+id+'-panels">'+title+(id==='book'?'<small>Current default</small>':'')+'</button><div class="grid" id="'+id+'-panels"></div>'
+ for(const appearance of ['light','dark']){
+ const panel=document.createElement('div')
+ panel.className='panel '+id+' '+appearance
+ panel.setAttribute('role','group')
+ panel.setAttribute('aria-label',title+' '+appearance)
+ panel.innerHTML='<div class="bar"><span class="mark">'+mark+'</span><span class="query"></span>'+gear+'</div><div class="details"><div class="body"><div class="meta"><b>Matches</b><br>English → German</div>'+pairs.map(row=>'<div class="pair">'+row.map(w=>w?'<button class="cell">'+w+'</button>':'<span class="cell"></span>').join('')+'</div>').join('')+'</div><footer><kbd>Return</kbd><span>Look up <b></b></span><kbd>Command-Return</kbd><span>Copy <b></b> and close</span></footer></div>'
+ section.querySelector('.grid').append(panel)
+ }
+ root.append(section)
+}
+function update(){
+ document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-pressed',mode===b.dataset.mode))
+ for(const s of root.children){
+ const open=mode==='all'||(mode==='results'&&selected===s.id)
+ s.querySelector('.heading').setAttribute('aria-expanded',open)
+ s.querySelectorAll('.details').forEach(d=>d.hidden=!open)
+ s.querySelectorAll('.query').forEach(q=>q.textContent=open?'mainten':'')
+ s.classList.toggle('empty',!open)
+ }
+ root.querySelectorAll('button.cell').forEach(b=>{b.classList.toggle('active',b.textContent===word);b.setAttribute('aria-pressed',b.textContent===word)})
+ root.querySelectorAll('footer b').forEach(b=>b.textContent=word)
+}
+document.addEventListener('click',e=>{
+ const b=e.target.closest('button,.bar')
+ if(!b)return
+ if(b.dataset.mode)mode=b.dataset.mode
+ else if(b.classList.contains('cell'))word=b.textContent
+ else{const id=b.closest('section').id;mode=mode==='results'&&selected===id?'empty':'results';selected=id}
+ update()
+})
+update()
+</script>
+</html>

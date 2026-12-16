@@ -61,6 +61,7 @@ final class HotKeyService {
 
     // MARK: - State
 
+    private var activeBinding: HotKeyBinding?
     private var hotKeyRef: EventHotKeyRef?
     private var handlerRef: EventHandlerRef?
     private var onTrigger: (@MainActor () -> Void)?
@@ -114,16 +115,38 @@ final class HotKeyService {
     /// as a system-wide hotkey. Throws `HotKeyError.invalidModifiers` before touching
     /// Carbon APIs when the binding fails `isValid`.
     ///
-    /// Calling `register` while already registered is safe: the existing hotkey is
-    /// unregistered first (equivalent to `rebind`).
+    /// Keep the current registration live until Carbon accepts its replacement.
     func register(_ binding: HotKeyBinding, onTrigger: @escaping @MainActor () -> Void) throws {
         guard Self.isValid(binding) else { throw HotKeyError.invalidModifiers }
         let binding = binding.normalized
 
-        // Tear down any previous registration cleanly before re-registering.
-        unregister()
+        if activeBinding == binding {
+            self.onTrigger = onTrigger
+            return
+        }
+        try installHandlerIfNeeded()
+        var replacement: EventHotKeyRef?
+        let status = RegisterEventHotKey(binding.keyCode, binding.modifiers,
+            EventHotKeyID(signature: Self.kSignature, id: instanceID),
+            GetApplicationEventTarget(), 0, &replacement)
+        guard status == noErr, let replacement else {
+            if hotKeyRef == nil { unregister() }
+            throw HotKeyError.registrationFailed(status)
+        }
+        if let hotKeyRef {
+            let removal = UnregisterEventHotKey(hotKeyRef)
+            if removal != noErr {
+                UnregisterEventHotKey(replacement)
+                throw HotKeyError.registrationFailed(removal)
+            }
+        }
+        hotKeyRef = replacement
+        activeBinding = binding
         self.onTrigger = onTrigger
+    }
 
+    private func installHandlerIfNeeded() throws {
+        guard handlerRef == nil else { return }
         // Install the application-level event handler once.
         // The C closure is a plain function pointer — it cannot capture Swift context.
         // `userData` carries `self` via an unretained Unmanaged pointer.
@@ -133,7 +156,7 @@ final class HotKeyService {
         )
         let selfPtr = Unmanaged.passUnretained(self).toOpaque()
 
-        InstallEventHandler(
+        let status = InstallEventHandler(
             GetApplicationEventTarget(),
             { (_, event, userData) -> OSStatus in
                 guard let event, let userData else { return OSStatus(noErr) }
@@ -169,23 +192,7 @@ final class HotKeyService {
             &handlerRef
         )
 
-        // Register the actual key combination.
-        let hotKeyID = EventHotKeyID(signature: Self.kSignature, id: instanceID)
-        let status = RegisterEventHotKey(
-            binding.keyCode,
-            binding.modifiers,
-            hotKeyID,
-            GetApplicationEventTarget(),
-            0,
-            &hotKeyRef
-        )
-
-        if status != noErr {
-            // Roll back the handler install so the object stays in a clean state.
-            if let handlerRef { RemoveEventHandler(handlerRef); self.handlerRef = nil }
-            self.onTrigger = nil
-            throw HotKeyError.registrationFailed(status)
-        }
+        guard status == noErr else { throw HotKeyError.registrationFailed(status) }
     }
 
     // MARK: - Unregister
@@ -193,6 +200,7 @@ final class HotKeyService {
     /// Unregisters the current hotkey and removes the event handler.
     /// Safe to call when not registered (no-op).
     func unregister() {
+        activeBinding = nil
         if let hotKeyRef { UnregisterEventHotKey(hotKeyRef); self.hotKeyRef = nil }
         if let handlerRef { RemoveEventHandler(handlerRef); self.handlerRef = nil }
         onTrigger = nil
@@ -200,7 +208,7 @@ final class HotKeyService {
 
     // MARK: - Rebind
 
-    /// Convenience wrapper: unregisters the current hotkey and registers `binding`.
+    /// Replace the binding while retaining the existing one on failure.
     /// Throws the same errors as `register`.
     func rebind(_ binding: HotKeyBinding, onTrigger: @escaping @MainActor () -> Void) throws {
         try register(binding, onTrigger: onTrigger)
