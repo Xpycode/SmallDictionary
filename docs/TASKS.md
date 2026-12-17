@@ -2,8 +2,8 @@
 
 ## Active plan
 
-[Plan 1: feedback, tip and release-notes links](plans/2026-12-17-ash-support-links.md) · SL1 and SL2
-have no prerequisites. SL3 waits for gate A1. [Plan 2: Sparkle updates](plans/2026-12-17-ash-updates.md)
+[Plan 1: feedback, tip and release-notes links](plans/2026-12-17-ash-support-links.md) · 2/5. SL1 and SL2
+are done. SL3 waits for gate A1. [Plan 2: Sparkle updates](plans/2026-12-17-ash-updates.md)
 is deferred until Plan 1 is integrated, the network exception is approved and LaunchAway passes its signed update test.
 
 ## Completed plans

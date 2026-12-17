@@ -1,6 +1,6 @@
 # Implementation plan for æsh feedback, tip and release-notes links
 
-December 17, 2026 · Plan 1 of 2 · **0/5 complete** · Execution awaits a request.
+December 17, 2026 · Plan 1 of 2 · **2/5 complete** · Wave 1 done; SL3 waits for gate A1.
 
 ## Goal and scope
 
@@ -51,7 +51,7 @@ Paths start in `01_Project/SmallDictionary`; tests are in `01_Project/SmallDicti
 
 ### Wave 1 — independent preparation (parallel, disjoint files)
 
-- [ ] **SL1** Support links model. Dependencies: none. Gates: none (website facts above are
+- [x] **SL1** Support links model. Dependencies: none. Gates: none (website facts above are
   provisional until gate C).
   - **Owns:** new `Settings/SupportLinks.swift`, new `SupportLinksTests.swift`.
   - **Build:** `enum SupportDestination { case feedback, tip, releaseNotes }` and a pure
@@ -71,7 +71,7 @@ Paths start in `01_Project/SmallDictionary`; tests are in `01_Project/SmallDicti
     `testNothingOpensOnInit`.
   - **Check:** Swift checks below with `-only-testing:SmallDictionaryTests/SupportLinksTests`.
 
-- [ ] **SL2** Help, README and website copy. Dependencies: none. Gates: A1 for final labels
+- [x] **SL2** Help, README and website copy. Dependencies: none. Gates: A1 for final labels
   (draft with the proposed labels, then update after A1).
   - **Owns:** `Resources/Help/help-settings.md`, `README.md`, `HelpTests.swift` (add assertions),
     new `docs/plans/2026-12-17-ash-website-copy.md`.
@@ -174,4 +174,22 @@ bash scripts/release.sh --check-resources "$APP/Contents/Resources"
 
 ## Execution log
 
-No tasks started. Wave 1 (SL1, SL2) is ready once execution is requested.
+### Wave 1 · December 17, 2026 · SL1, SL2 complete
+
+- **Assignment.** Two parallel fresh-context developer agents with disjoint files. The coordinator
+  created the two SL1 placeholder files and ran `xcodegen generate` once beforehand, so neither agent
+  touched the shared project. Each agent used its own derived-data folder.
+- **SL1 → `a3bb451`.** `Settings/SupportLinks.swift` plus `SupportLinksTests` (8 tests). Coordinator
+  review added a `nonisolated init()` to `WorkspaceURLOpener` so the default-argument opener is
+  unambiguous under Swift 6. The logger subsystem fallback matches the real bundle ID.
+- **SL2 → `77aa6ed`.** Help section “Feedback, tips and release notes” in `help-settings.md`, README
+  paragraph, `testSettingsHelpCoversSupportButtons`, and
+  [website copy requirements](2026-12-17-ash-website-copy.md) with verified site file:line citations.
+  Labels are drafts pending A1 (Release Notes… used).
+- **Validation (coordinator, fresh `04_Exports/dd-wave1`).** `xcodegen generate`; full
+  `SmallDictionaryChecks` minus `PanelControllerTests`: 218 tests, 0 failures; Debug build succeeded;
+  `--check-resources` rc 0; `scripts/tests` OK; no `try?` in `SupportLinks.swift`; `git diff --check` clean.
+- **Not done.** No Atlas check: the new Help text describes buttons that do not exist until SL3,
+  which carries the Atlas verification. No push.
+- **Next.** Gate A1 (release-notes label; placement in About or as its own Settings row), then SL3,
+  which starts by posting the exact placement and a sketch for confirmation.
