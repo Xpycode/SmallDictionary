@@ -1,5 +1,9 @@
 # Tasks
 
+## Completed plans
+
+[Usability follow-ups](plans/2026-12-17-ash-follow-ups.md) · 7/7 verified in Debug on December 17.
+
 Completed plan · [æsh release readiness](plans/2026-12-17-ash-release-readiness.md#release-verification)
 
 ## Branding
@@ -109,15 +113,7 @@ The approved 608 × 68 pt design is implemented in both appearances. The user li
 
 ### v1.1 follow-ups from the [ship audit](sessions/2026-12-16.md#ship-audit)
 
-**Should fix**
-
-- [ ] [v1.1] Teach the active lookup shortcut on first launch.
-- [ ] [v1.1] Provide offline Help with keyboard commands, reachable with Command-Shift-Question Mark.
-- [ ] [v1.1] Offer launch at login in Settings.
-- [ ] [v1.1] Keep paths and SQLite details in diagnostics. Show a short recovery message in the panel.
-- [ ] [v1.1] Show the build number alongside the version in About. Release numbering is tracked in [R1](plans/2026-12-17-ash-release-readiness.md#release-verification).
-- [ ] [v1.1] Update the build instructions to include WordInfo generation before XcodeGen and the
-  hostless `SmallDictionaryChecks` scheme. Separate interactive panel tests from headless checks.
+All six [usability fixes](plans/2026-12-17-ash-follow-ups.md) passed integrated checks.
 
 **Polish**
 
