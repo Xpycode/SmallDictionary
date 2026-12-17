@@ -10,6 +10,6 @@ If no shortcut is active, click the shortcut field and try a combination that ot
 
 ## If another copy is running
 
-If you see a warning about **SmallDictionary**, quit SmallDictionary in Activity Monitor. If the warning names another copy of **æsh**, quit the copy you no longer need.
+Quit the copy of æsh you no longer need. If the warning names an older version, open **Activity Monitor** and quit the process named in the warning.
 
 In the copy you want to keep, click **Restart** in Settings to try the saved shortcut again.
