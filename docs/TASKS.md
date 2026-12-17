@@ -1,5 +1,11 @@
 # Tasks
 
+## Active plan
+
+[Plan 1: feedback, tip and release-notes links](plans/2026-12-17-ash-support-links.md) · SL1 and SL2
+have no prerequisites. SL3 waits for gate A1. [Plan 2: Sparkle updates](plans/2026-12-17-ash-updates.md)
+is deferred until Plan 1 is integrated, the network exception is approved and LaunchAway passes its signed update test.
+
 ## Completed plans
 
 [Usability follow-ups](plans/2026-12-17-ash-follow-ups.md) · 7/7 verified in Debug on December 17.
@@ -117,7 +123,11 @@ All six [usability fixes](plans/2026-12-17-ash-follow-ups.md) passed integrated 
 
 **Polish**
 
-- [ ] [v1.1] Add user-initiated feedback and support links while keeping the app offline.
+- The v1.1 feedback and support links moved to [SL1 and SL3](plans/2026-12-17-ash-support-links.md).
+- [ ] [v1.1] Investigate [Launch at Login on signed build 1101](sessions/2026-12-17.md#build-1101).
+  Compare the helper’s per-user Applications folder with a standard installation and
+  isolate any duplicate app registrations before attributing a cause. Verify changes
+  only in an authorized test account. Leave the user's login items unchanged.
 - [ ] [v1.1] Write release notes covering the rename and new features.
 - [ ] [v1.1] Refresh screenshots for the accepted æsh design.
 

@@ -2,7 +2,7 @@
 
 | Date | Session | Focus |
 |------|---------|-------|
-| [2026-12-17](2026-12-17.md) | [Release and usability](2026-12-17.md#resume-after-integration) | Build 1100 passed its ship audit. All 7 usability tasks then passed in Debug with 209 Swift and 18 Python tests plus Atlas. Review the updated app before making a new candidate. |
+| [2026-12-17](2026-12-17.md) | [Release and planning](2026-12-17.md#plan-review-and-split) | Verified all seven usability tasks and notarized build 1101 with revised Help. Launch at Login remains unavailable in the helper. Reviewed and split the update plan: support links first, Sparkle deferred. |
 | [2026-12-16](2026-12-16.md) | [Settings, synonym navigation and æsh](2026-12-16.md#signed-release-candidate) | Settings, navigation and branding pushed. Both ship blockers fixed locally. 193 hostless tests passed. Notarized 1.1.0 build 1100 and verified offline lookup and upgrades. Settings Tab issue deferred. |
 | [2026-12-15](2026-12-15.md) | Shortcut recorder | Verified capture, cancellation, persistence and reset. User review next. |
 | [2026-12-14](2026-12-14.md) | Two-column navigation | User chose plain Left Arrow and Right Arrow to switch columns. Aligned layout accepted after Atlas checks and user trial. Recorder reference confirmed. |

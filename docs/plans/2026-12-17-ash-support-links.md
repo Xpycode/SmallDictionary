@@ -1,0 +1,177 @@
+# Implementation plan for æsh feedback, tip and release-notes links
+
+December 17, 2026 · Plan 1 of 2 · **0/5 complete** · Execution awaits a request.
+
+## Goal and scope
+
+Add three browser actions to Settings for æsh 1.1 without any in-app networking:
+**Send Feedback…**, **Leave a Tip** and a release-notes action (label decided at gate A1).
+Each opens a page on `https://apps.lucesumbrarum.com` in the default browser. The app keeps the
+“no network calls anywhere” rule in `AGENTS.md:32` exactly as written; no exception is needed.
+In-app updates (Sparkle) moved to [Plan 2](2026-12-17-ash-updates.md), which is deferred.
+
+Spec: [updates, feedback and tips](../specs/updates-feedback-tips.md), phase 1 and acceptance
+cases 1, 4 and 5. The [signed baseline](../sessions/2026-12-17.md#build-1101) is build 1101.
+The `Resources/Help/help-recovery.md` fix is committed separately, so task diffs stay isolated.
+No publication, website edits, deployment, merge or push is authorized by this plan.
+
+**Review basis.** A five-reviewer review on December 17 (plan quality, code fit, Sparkle research,
+LaunchAway and website reuse, red team) produced the split and the corrections below.
+
+**Task mapping from the earlier single plan.** UP2 → SL1. UP5 (links part) → SL2. UP6 (links
+part) → SL3. New: SL4 Debug verification, SL5 signed candidate. Updater tasks keep their UP IDs
+in Plan 2.
+
+**Why not reuse the existing kits.** `zPackages/FeedbackKit` and `AppCitizenshipKit` submit
+feedback from inside the app with `URLSession` and are built around menu commands. Both conflict
+with the offline rule and the menu-less agent design. Only the `URLComponents` pattern in
+`AppCitizenshipKit/Sources/AppCitizenshipKit/CitizenshipConfig.swift:61-69` carries over.
+
+## Facts every task relies on
+
+Paths start in `01_Project/SmallDictionary`; tests are in `01_Project/SmallDictionaryTests`.
+
+- Website facts (checked in the local site source): the roster slug is `smalldictionary`
+  (`public/apps.json:468-487`). `public/js/feedback.js:44-46` reads `app` and `v`. The version
+  field allows at most 20 characters (`feedback.html:120`, enforced by `feedback-submit.php:97-98`).
+  The form already shows a required public-posting consent checkbox (`feedback.html:139-143`).
+  `public/donate.html` reads `app` and passes `ref=<slug>` on to Ko-fi.
+  `public/smalldictionary/changelog.html` exists.
+- `SmallDictionaryTestSupport` compiles everything except `App/` and `Resources/`, so code in
+  `Settings/` and `Views/` is unit-testable without a test host.
+- `HelpTests.swift:55-57` fails if any Help topic contains `://`. Help copy must name button
+  labels, never literal URLs.
+- Settings size is fixed in three places: `Views/SettingsView.swift:16` (`minimumSize` 480×615),
+  `Settings/SettingsWindowController.swift:167` (initial 520×645) and `:182` (`contentMinSize`),
+  plus the preview at `SettingsView.swift:127`. `DataCredits` (`Views/AboutView.swift:40-41`)
+  must keep at least 72 pt.
+- Reusable controls: `AppKitButton` (`Views/SettingsView.swift:85-120`, internal). Nothing in the
+  app opens URLs today; the only link handling is the credits text view (`AboutView.swift:77-79`).
+- Project rules: view models `@MainActor @Observable`; no `try?`; log errors with context.
+
+### Wave 1 — independent preparation (parallel, disjoint files)
+
+- [ ] **SL1** Support links model. Dependencies: none. Gates: none (website facts above are
+  provisional until gate C).
+  - **Owns:** new `Settings/SupportLinks.swift`, new `SupportLinksTests.swift`.
+  - **Build:** `enum SupportDestination { case feedback, tip, releaseNotes }` and a pure
+    `SupportLinks.url(for:version:build:) -> URL` that uses `URLComponents`, scheme `https`,
+    host `apps.lucesumbrarum.com`:
+    `/feedback.html?app=smalldictionary&v=<version> (<build>)`, `/donate.html?app=smalldictionary`,
+    `/smalldictionary/changelog.html`. If `v` would exceed 20 characters, send `<version>` only.
+  - A `@MainActor protocol URLOpening { func open(_ url: URL) -> Bool }` with an `NSWorkspace`
+    implementation, and a `@MainActor @Observable final class SupportActions` that opens a
+    destination, sets `failure: SupportLinkFailure?` when the opener returns false, and exposes
+    the failed URL for a Copy Link recovery. Never reports a submission or payment as successful.
+  - Log failures with `os.Logger` (subsystem = bundle ID, category `support`), destination case
+    only. No query text, results, history, paths or clipboard data in any URL.
+  - **Tests (one each):** `testFeedbackURLHasExactHostPathAndFields`,
+    `testVersionIsPercentEncoded`, `testLongVersionDropsBuild`, `testTipURLHasOnlySlug`,
+    `testReleaseNotesURL`, `testOnlyAllowListedQueryItems`, `testOpenerFailureSetsRecovery`,
+    `testNothingOpensOnInit`.
+  - **Check:** Swift checks below with `-only-testing:SmallDictionaryTests/SupportLinksTests`.
+
+- [ ] **SL2** Help, README and website copy. Dependencies: none. Gates: A1 for final labels
+  (draft with the proposed labels, then update after A1).
+  - **Owns:** `Resources/Help/help-settings.md`, `README.md`, `HelpTests.swift` (add assertions),
+    new `docs/plans/2026-12-17-ash-website-copy.md`.
+  - Add a “Feedback, tips and release notes” section to `help-settings.md`: each button opens the
+    browser; the feedback page posts publicly once the user ticks consent and submits; tipping is
+    optional; the link carries only the product name and version; æsh itself makes no network
+    requests. Say plainly that æsh 1.1 has no automatic updates and that upgrading means
+    installing the new version manually. No literal URLs.
+  - Do not touch `help-recovery.md` or `help-manifest.json` (no new topic file).
+  - README: same facts in one short paragraph; keep “fully offline”.
+  - Website copy file: required display-name change (SmallDictionary → æsh in `apps.json:469`
+    and `scripts/lib/app-navigation.cjs:34`), privacy sentence, changelog entry for 1.1.
+    Requirements only; no website edits.
+  - **Tests:** extend `HelpTests` with `testSettingsHelpCoversSupportButtons` (labels present,
+    search for “feedback” and “tip” finds the Settings topic) and keep the `://` assertion.
+  - **Check:** Swift checks with `-only-testing:SmallDictionaryTests/HelpTests`, then
+    `bash scripts/release.sh --check-resources` on a fresh Debug build.
+
+### Wave 2 — Settings integration (single task: shared window sizing and wiring)
+
+- [ ] **SL3** Wire the buttons into Settings. Dependencies: SL1, SL2. Gates: A1.
+  - **First step, before any edit:** post the exact placement (file and line) and a sketch per
+    `36_ui-changes-protocol.md`, then wait for confirmation.
+  - **Owns:** new `Views/SupportActionsView.swift`, `Views/AboutView.swift` (only if A1 keeps the
+    spec placement after the version `HStack` ending at line 32 and before the WikDict credit at
+    line 34), `Views/SettingsView.swift`, `Settings/SettingsWindowController.swift`,
+    `App/AppDelegate.swift` (lazy wiring at lines 47-50), new `SettingsActionsTests.swift`.
+  - Use `AppKitButton` for all three actions. On failure show an inline message with
+    **Copy Link** (copies only on that click) and a retry. Keep the shortcut-recovery message,
+    the Help/Restart/Quit row and the credits readable.
+  - Measure the new layout and update all three size sites plus the preview together. Credits keep
+    ≥ 72 pt at the new minimum.
+  - **Tests:** `testEachButtonOpensItsDestination`, `testFailureShowsCopyLinkRecovery`,
+    `testSettingsMinimumFitsActionsAndCredits` (asserts the measured minimum is mirrored).
+  - **Check:** Swift checks, Debug build, then Atlas: spec case 4 (each button with a fake opener
+    that fails, and with the real browser in the helper, without submitting or paying) and case 5
+    (minimum size, light and dark, keyboard and VoiceOver labels). Save screenshots. Check the known
+    shortcut-recorder Tab issue separately and record it, not fix it.
+
+### Wave 3 — verification
+
+- [ ] **SL4** Integrated Debug verification and offline proof. Dependencies: SL3. Gates: none.
+  - **Owns:** new `NetworkGuardTests.swift`, verification notes in the session log.
+  - `NetworkGuardTests` scans `01_Project/SmallDictionary/**/*.swift` and fails on `URLSession`,
+    `NSURLConnection`, `import Network` or `CFNetwork`. Plan 2 will add the single allowed file.
+  - Spec case 1 in Atlas on the Debug build: run
+    `log stream --style compact --predicate 'process == "æsh" AND (subsystem == "com.apple.network" OR subsystem == "com.apple.CFNetwork")'`
+    while launching, looking up Haus and opening Help. Pass: zero lines. Then with Wi-Fi off in the
+    helper, house still translates back to Haus and no browser opens on startup.
+  - Run the full validation list below. Independent review of the whole diff.
+
+- [ ] **SL5** Signed 1.1.0 candidate. Dependencies: SL4. Gates: C, D.
+  - **Owns:** isolated `04_Exports` evidence, session log.
+  - Use the next unused build number above 1101 (record it in this log before building); never
+    reuse or overwrite build 1101. Run the signed checks below and the signed offline and upgrade
+    checks from [the release-readiness plan](2026-12-17-ash-release-readiness.md#release-verification).
+  - Check the live feedback, tip and changelog pages from the signed app without submitting.
+  - Release notes tell people upgrading from SmallDictionary 1.0.0 to delete `SmallDictionary.app`
+    after installing `æsh.app` (same bundle ID: two copies would fight over the hotkey and login item).
+
+## Validation commands
+
+Run from the repository root with `DD` set to a fresh absolute folder under `04_Exports`.
+
+```bash
+(cd 01_Project && xcodegen generate)
+xcodebuild test -project 01_Project/SmallDictionary.xcodeproj -scheme SmallDictionaryChecks -skip-testing:SmallDictionaryTests/PanelControllerTests -derivedDataPath "$DD"
+xcodebuild build -project 01_Project/SmallDictionary.xcodeproj -scheme SmallDictionary -configuration Debug -derivedDataPath "$DD"
+bash scripts/release.sh --check-resources "$DD/Build/Products/Debug/æsh.app/Contents/Resources"
+python3 -B -m unittest discover -s scripts/tests -p 'test_*.py'
+grep -rn 'try?' 01_Project/SmallDictionary/Settings/SupportLinks.swift 01_Project/SmallDictionary/Views/SupportActionsView.swift && exit 1 || true
+git diff --check
+```
+
+Signed checks (SL5), with `APP` and `DMG` set to absolute paths:
+
+```bash
+codesign --verify --deep --strict --verbose=2 "$APP"
+xcrun stapler validate "$DMG"
+spctl -a -vvv -t open --context context:primary-signature "$DMG"
+spctl -a -vvv -t execute "$APP"
+bash scripts/release.sh --check-resources "$APP/Contents/Resources"
+```
+
+## External checks
+
+- **A1 · Product decision (blocks SL3; SL2 final labels).**
+  - Approve the three browser actions, their destinations and the inline failure recovery.
+  - Label for the release-notes action: **Check for Updates…** (opens the changelog, where the user
+    compares versions) or **Release Notes…** (recommended: it promises only what it does).
+  - Placement: the spec’s spot inside About, under the version and above the credits, or a row in
+    `SettingsView` between About and the Help/Restart/Quit row (simpler wiring, credits untouched).
+- **C · Website (blocks SL5).** Apply the copy from SL2’s file under separate authorization: display
+  name æsh with slug `smalldictionary` kept, changelog lists 1.1.0. Verify the feedback form
+  pre-selects æsh and the version, and the tip page shows æsh, without submitting or paying.
+- **D · Signing (blocks SL5).** Scope for one new build number, its notarization submission and
+  Gatekeeper checks. Build 1101 remains reproducible and untouched.
+- **Separate release issue.** [Launch at Login](../sessions/2026-12-17.md#build-1101) stays
+  unavailable in the helper; investigate before release. It does not block SL1–SL4.
+
+## Execution log
+
+No tasks started. Wave 1 (SL1, SL2) is ready once execution is requested.

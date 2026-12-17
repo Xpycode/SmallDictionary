@@ -1,3 +1,7 @@
+Current plan · [æsh feedback, tip and release-notes links](docs/plans/2026-12-17-ash-support-links.md) · Deferred · [æsh in-app updates](docs/plans/2026-12-17-ash-updates.md)
+
+The completed plans below retain their original evidence.
+
 # Implementation Plan — Offline typo suggestions
 
 **Selected scope (2026-12-11):** user answered “continue” to approval of spelling behavior
