@@ -1,6 +1,6 @@
 # Implementation plan for æsh feedback, tip and release-notes links
 
-December 17, 2026 · Plan 1 of 2 · **2/5 complete** · Wave 1 done; SL3 waits for gate A1.
+December 17, 2026 · Plan 1 of 2 · **3/5 complete** · Waves 1–2 done; SL4 is ready.
 
 ## Goal and scope
 
@@ -92,7 +92,7 @@ Paths start in `01_Project/SmallDictionary`; tests are in `01_Project/SmallDicti
 
 ### Wave 2 — Settings integration (single task: shared window sizing and wiring)
 
-- [ ] **SL3** Wire the buttons into Settings. Dependencies: SL1, SL2. Gates: A1.
+- [x] **SL3** Wire the buttons into Settings. Dependencies: SL1, SL2. Gates: A1.
   - **First step, before any edit:** post the exact placement (file and line) and a sketch per
     `36_ui-changes-protocol.md`, then wait for confirmation.
   - **Owns:** new `Views/SupportActionsView.swift`, `Views/AboutView.swift` (only if A1 keeps the
@@ -158,7 +158,10 @@ bash scripts/release.sh --check-resources "$APP/Contents/Resources"
 
 ## External checks
 
-- **A1 · Product decision (blocks SL3; SL2 final labels).**
+- **A1 · Product decision — decided December 17, 2026.** The user approved **Release Notes…**
+  (Check for Updates… arrives with Plan 2) and a separate Settings row between About and the
+  Help/Restart/Quit row, with inline Copy Link / Try Again recovery. SL2 labels stand unchanged.
+  Original question:
   - Approve the three browser actions, their destinations and the inline failure recovery.
   - Label for the release-notes action: **Check for Updates…** (opens the changelog, where the user
     compares versions) or **Release Notes…** (recommended: it promises only what it does).
@@ -193,3 +196,31 @@ bash scripts/release.sh --check-resources "$APP/Contents/Resources"
   which carries the Atlas verification. No push.
 - **Next.** Gate A1 (release-notes label; placement in About or as its own Settings row), then SL3,
   which starts by posting the exact placement and a sketch for confirmation.
+
+### Wave 2 · December 17, 2026 · SL3 complete
+
+- **Gate A1.** Decided by the user: Release Notes…, separate Settings row. Placement and sketch
+  confirmed before any edit. Serial, done by the coordinator: one coupled task, approved design in context.
+- **SL3 → `b674c8f`.** New `Views/SupportActionsView.swift`; row between `AboutView()` and
+  Help/Restart/Quit in `SettingsView`; `SupportActions` gains `retry()` and `copyFailedLink()` with an
+  injectable pasteboard; `SettingsWindowController` takes a `@MainActor` factory and creates the
+  actions with the window. Sizes are now defined once: `SettingsView.minimumSize` 480×645 and
+  `initialSize` 520×675 (window and preview read them). Debug-only
+  `SMALLDICTIONARY_TEST_SUPPORT_OPEN_FAILURE=1` forces the recovery for Atlas. The buttons share the
+  row width like the bottom row rather than sitting left-aligned as sketched.
+- **Measurement.** `SettingsActionsTests` lays out the real view offscreen with the recovery row
+  visible. With the content padding enforced it failed at 615, 629, 630 and 642, passed at 643;
+  the old 615 had squeezed the bottom margin to 9.5 pt. A 480 pt run proved the check can fail.
+- **Validation.** 221 hostless tests, 0 failures, no warnings; Debug build; `--check-resources` rc 0;
+  `scripts/tests` rc 0; no `try?`; `git diff --check` clean.
+- **Atlas (helper copy, Debug 1.0 build 1, disposable test profile).** Real Safari opened exactly
+  the changelog, `feedback.html?app=smalldictionary&v=1.0%20(1)` and `donate.html?app=smalldictionary`;
+  pages loaded live, nothing submitted or paid (the tip page still says SmallDictionary: gate C).
+  Forced failure at minimum size in light and dark: message wraps, Copy Link and Try Again visible,
+  credits and Help/Restart/Quit intact. Copy Link via accessibility put the exact URL on the
+  helper's clipboard; Try Again kept the message under the forced failure. Screenshots:
+  `/Users/sim/ProgrammingProjects/1-macOS/SmallDictionary/04_Exports/SL3-Atlas`. Cleanup complete.
+- **Not checked.** Tab order: the helper has Full Keyboard Access off (macOS default), where push
+  buttons are not in the Tab loop; helper settings were not changed. The shortcut-recorder Tab issue
+  stays recorded as before, not re-tested. VoiceOver labels are the button titles (read via accessibility).
+- **Next.** SL4: `NetworkGuardTests`, offline proof in Atlas, full validation and an independent review.
