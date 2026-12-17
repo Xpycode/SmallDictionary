@@ -46,8 +46,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var welcomeWindow: WelcomeWindow?
     private lazy var helpWindowController = HelpWindowController()
     private lazy var settingsWindowController = SettingsWindowController(
-        onHelp: { [weak self] in self?.helpWindowController.show() }
+        onHelp: { [weak self] in self?.helpWindowController.show() },
+        makeSupportActions: Self.supportActions
     )
+
+    private static func supportActions() -> SupportActions {
+        #if DEBUG
+        // Atlas check of the inline Copy Link / Try Again recovery.
+        if ProcessInfo.processInfo.environment["SMALLDICTIONARY_TEST_SUPPORT_OPEN_FAILURE"] == "1" {
+            return SupportActions(opener: FailingURLOpener())
+        }
+        #endif
+        return SupportActions()
+    }
 
     /// The lookup panel. Closures route through self (weakly) so the panel,
     /// settings window and view model are created lazily and never retain
@@ -198,3 +209,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return false
     }
 }
+
+#if DEBUG
+/// Simulates macOS refusing to open a support link (Debug launch variable only).
+@MainActor
+private struct FailingURLOpener: URLOpening {
+    func open(_ url: URL) -> Bool { false }
+}
+#endif

@@ -13,8 +13,11 @@ import AppKit
 // text is plain SwiftUI.
 
 struct SettingsView: View {
-    static let minimumSize = NSSize(width: 480, height: 615)
+    static let minimumSize = NSSize(width: 480, height: 645)
+    /// First-open size; `SettingsWindowController` and the preview read it too.
+    static let initialSize = NSSize(width: 520, height: 675)
     let loginService: LaunchAtLogin
+    let supportActions: SupportActions
     let onHelp: () -> Void
     let onRestart: () -> Void
     let onQuit: () -> Void
@@ -47,6 +50,8 @@ struct SettingsView: View {
             Divider()
 
             AboutView()
+
+            SupportActionsView(actions: supportActions)
 
             HStack(spacing: 10) {
                 Spacer(minLength: 0)
@@ -123,8 +128,8 @@ struct AppKitButton: NSViewRepresentable {
 
 #if DEBUG
 #Preview {
-    SettingsView(loginService: .inMemory(), onHelp: {}, onRestart: {}, onQuit: {})
-        .frame(width: 520, height: 645)
+    SettingsView(loginService: .inMemory(), supportActions: SupportActions(), onHelp: {}, onRestart: {}, onQuit: {})
+        .frame(width: SettingsView.initialSize.width, height: SettingsView.initialSize.height)
 }
 #endif
 

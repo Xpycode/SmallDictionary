@@ -74,9 +74,13 @@ final class SettingsWindowController: NSObject {
     /// The single settings window, `nil` until the first `show()`.
     private var window: SettingsWindow?
     private let onHelp: () -> Void
+    private let makeSupportActions: @MainActor () -> SupportActions
 
-    init(onHelp: @escaping () -> Void) {
+    /// `makeSupportActions` runs once, when the window is first created.
+    init(onHelp: @escaping () -> Void,
+         makeSupportActions: @escaping @MainActor () -> SupportActions = { SupportActions() }) {
         self.onHelp = onHelp
+        self.makeSupportActions = makeSupportActions
     }
 
     private func loginService() -> LaunchAtLogin {
@@ -164,7 +168,7 @@ final class SettingsWindowController: NSObject {
 
     private func makeWindow() -> SettingsWindow {
         let window = SettingsWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 520, height: 645),
+            contentRect: NSRect(origin: .zero, size: SettingsView.initialSize),
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
             backing: .buffered,
             defer: false
@@ -184,6 +188,7 @@ final class SettingsWindowController: NSObject {
 
         let hostingView = NSHostingView(rootView: SettingsView(
             loginService: loginService(),
+            supportActions: makeSupportActions(),
             onHelp: onHelp,
             onRestart: Self.restart,
             onQuit: { NSApp.terminate(nil) }

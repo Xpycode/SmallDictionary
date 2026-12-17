@@ -65,6 +65,7 @@ final class SupportActions {
     private(set) var failure: SupportLinkFailure?
 
     @ObservationIgnored private let opener: any URLOpening
+    @ObservationIgnored private let pasteboard: NSPasteboard
     @ObservationIgnored private let version: String
     @ObservationIgnored private let build: String
     @ObservationIgnored private let logger = Logger(
@@ -74,8 +75,9 @@ final class SupportActions {
 
     var failedURL: URL? { failure?.url }
 
-    init(opener: any URLOpening, version: String, build: String) {
+    init(opener: any URLOpening, version: String, build: String, pasteboard: NSPasteboard = .general) {
         self.opener = opener
+        self.pasteboard = pasteboard
         self.version = version
         self.build = build
     }
@@ -101,5 +103,20 @@ final class SupportActions {
 
     func clearFailure() {
         failure = nil
+    }
+
+    /// Reopens the destination that last failed.
+    func retry() {
+        guard let failure else { return }
+        open(failure.destination)
+    }
+
+    /// Copies the failed link. Only an explicit Copy Link click calls this.
+    func copyFailedLink() {
+        guard let url = failure?.url else { return }
+        pasteboard.clearContents()
+        if !pasteboard.setString(url.absoluteString, forType: .string) {
+            logger.error("Could not copy the support link for \(String(describing: self.failure?.destination), privacy: .public)")
+        }
     }
 }
