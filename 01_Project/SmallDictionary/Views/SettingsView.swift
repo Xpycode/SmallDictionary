@@ -13,6 +13,9 @@ import AppKit
 // text is plain SwiftUI.
 
 struct SettingsView: View {
+    static let minimumSize = NSSize(width: 480, height: 615)
+    let loginService: LaunchAtLogin
+    let onHelp: () -> Void
     let onRestart: () -> Void
     let onQuit: () -> Void
 
@@ -39,12 +42,16 @@ struct SettingsView: View {
                 }
             }
 
+            LaunchAtLoginView(service: loginService)
+
             Divider()
 
             AboutView()
 
             HStack(spacing: 10) {
                 Spacer(minLength: 0)
+                AppKitButton(title: "Help", onClick: onHelp)
+                    .help("Open offline Help (Command-Shift-Question Mark)")
                 AppKitButton(title: "Restart", onClick: onRestart)
                 AppKitButton(title: "Quit", onClick: onQuit)
             }
@@ -52,7 +59,7 @@ struct SettingsView: View {
         }
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .frame(minWidth: 480, minHeight: 545)
+        .frame(minWidth: Self.minimumSize.width, minHeight: Self.minimumSize.height)
     }
 
     // MARK: - Shortcut section
@@ -114,10 +121,12 @@ struct AppKitButton: NSViewRepresentable {
 
 // MARK: - Preview
 
+#if DEBUG
 #Preview {
-    SettingsView(onRestart: {}, onQuit: {})
-        .frame(width: 520, height: 585)
+    SettingsView(loginService: .inMemory(), onHelp: {}, onRestart: {}, onQuit: {})
+        .frame(width: 520, height: 645)
 }
+#endif
 
 private struct SettingsMenu<Choice>: NSViewRepresentable {
     let label: String

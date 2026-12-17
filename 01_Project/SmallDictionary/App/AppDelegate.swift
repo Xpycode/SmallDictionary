@@ -43,8 +43,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return DictionaryStore()
     }
 
-    /// The single settings window (created on first show()).
-    private lazy var settingsWindowController = SettingsWindowController()
+    private var welcomeWindow: WelcomeWindow?
+    private lazy var helpWindowController = HelpWindowController()
+    private lazy var settingsWindowController = SettingsWindowController(
+        onHelp: { [weak self] in self?.helpWindowController.show() }
+    )
 
     /// The lookup panel. Closures route through self (weakly) so the panel,
     /// settings window and view model are created lazily and never retain
@@ -81,7 +84,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self?.settingsWindowController.show()
             },
             onHeightChange: { heightRelay.send($0) }
-        ))
+        ), onHelp: { [weak self] in
+            self?.panelController.dismiss()
+            self?.helpWindowController.show()
+        })
         heightRelay.attach { [weak controller] height in
             controller?.setContentHeight(height)
         }
@@ -115,23 +121,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         AppSettings.shared.registerShortcut = { [weak self] binding in
             guard let self else { throw CocoaError(.userCancelled) }
             try self.hotKeyService.rebind(binding) { [weak self] in
+                self?.dismissWelcome()
                 self?.panelController.toggle()
             }
         }
 
         startShortcut()
 
-        #if DEBUG
-        // Atlas runs in an isolated login where the global shortcut may be occupied.
-        if ProcessInfo.processInfo.environment["SMALLDICTIONARY_TEST_SHOW_PANEL"] == "1" {
-            panelController.toggle()
-        }
-        #endif
-
         if AppSettings.shared.shortcutRecovery != nil ||
             ProcessInfo.processInfo.arguments.contains(SettingsWindowController.restartArgument) {
             settingsWindowController.show()
+        } else if let binding = AppSettings.shared.takeWelcomeShortcut() {
+            welcomeWindow = WelcomeWindow(binding: binding)
+            welcomeWindow?.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
         }
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["SMALLDICTIONARY_TEST_SHOW_PANEL"] == "1",
+           !settingsWindowController.isVisible, welcomeWindow == nil {
+            panelController.summon()
+        }
+        #endif
         Self.logger.info("SmallDictionary launched.")
     }
 
@@ -174,9 +184,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return peers.isEmpty ? nil : .ash
     }
 
+    private func dismissWelcome() {
+        welcomeWindow?.close()
+        welcomeWindow = nil
+    }
+
     // Finder remains a route back to Settings even if Carbon silently
     // accepts a shortcut owned by another app.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        dismissWelcome()
         panelController.dismiss()
         settingsWindowController.show()
         return false

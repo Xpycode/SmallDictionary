@@ -204,7 +204,9 @@ struct HotKeyRecorderView: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 10) {
                 RecorderField(binding: AppSettings.shared.hotKeyBinding,
-                    onStart: { message = nil }, commit: apply)
+                    onStart: { message = nil },
+                    onHelpShortcut: { message = "This shortcut opens Help. Choose another combination." },
+                    commit: apply)
                     .frame(maxWidth: .infinity)
                     .frame(height: 26)
                 AppKitButton(title: "Reset to Default") { apply(.defaultBinding) }
@@ -225,6 +227,7 @@ struct HotKeyRecorderView: View {
 private struct RecorderField: NSViewRepresentable {
     let binding: HotKeyBinding
     let onStart: () -> Void
+    let onHelpShortcut: () -> Void
     let commit: (HotKeyBinding) -> Void
 
     func makeNSView(context: Context) -> ShortcutRecorderField {
@@ -234,6 +237,7 @@ private struct RecorderField: NSViewRepresentable {
     func updateNSView(_ field: ShortcutRecorderField, context: Context) {
         field.binding = binding
         field.onStart = onStart
+        field.onHelpShortcut = onHelpShortcut
         field.commit = commit
     }
 }
@@ -241,6 +245,7 @@ private struct RecorderField: NSViewRepresentable {
 final class ShortcutRecorderField: NSView {
     var binding = HotKeyBinding.defaultBinding { didSet { refresh() } }
     var onStart: (() -> Void)?
+    var onHelpShortcut: (() -> Void)?
     var commit: ((HotKeyBinding) -> Void)?
     private(set) var isRecording = false
     private let label = NSTextField(labelWithString: "")
@@ -324,6 +329,10 @@ final class ShortcutRecorderField: NSView {
         guard !event.isARepeat else { return }
         cancelRecording()
         if key == kVK_Escape { return }
+        if HelpShortcut.matches(event) {
+            onHelpShortcut?()
+            return
+        }
         if key == kVK_Tab && (mask == 0 || mask == UInt32(shiftKey)) {
             super.keyDown(with: event)
             return

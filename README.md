@@ -10,9 +10,13 @@ without a network connection.
 
 ## Features in æsh
 
-- **One hotkey.** Option-Space opens the lookup panel. Escape clears your search. If the
+- **One hotkey.** The welcome window shows your shortcut once. Option-Space opens the
+  lookup panel by default. Escape clears your search. If the
   field is already empty, Escape closes the panel. The app has no Dock or menu-bar icon.
-- **Settings.** Press Command-Comma in the panel to change the lookup shortcut or theme.
+- **Settings.** Press Command-Comma in the panel to change the lookup shortcut or theme,
+  or turn on Launch at Login.
+- **Offline Help.** Press Command-Shift-Question Mark in the panel or Settings, or click
+  Help in Settings to search keyboard commands and troubleshooting tips.
 - **Both directions, no switch.** Type German or English and æsh detects the language.
 - **Ranked results.** Exact matches first, then words that start with your text, then words that
   contain it.

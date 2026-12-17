@@ -8,6 +8,15 @@ import AppKit
 /// status from the start). `canBecomeMain` stays `false` — we never want to
 /// displace the focused app's main-window status.
 final class LookupPanel: NSPanel {
+    var onHelp: (() -> Void)?
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if let onHelp, HelpShortcut.matches(event) {
+            onHelp()
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
+    }
 
     override var canBecomeKey: Bool  { true  }
     override var canBecomeMain: Bool { false }

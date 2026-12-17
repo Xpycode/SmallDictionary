@@ -1,0 +1,25 @@
+{
+  "windowTitle": "æsh Help",
+  "topics": [
+    {
+      "id": "lookup",
+      "title": "Look up a word",
+      "markdownFile": "help-lookup.md"
+    },
+    {
+      "id": "commands",
+      "title": "Keyboard commands",
+      "markdownFile": "help-commands.md"
+    },
+    {
+      "id": "settings",
+      "title": "Settings",
+      "markdownFile": "help-settings.md"
+    },
+    {
+      "id": "recovery",
+      "title": "Shortcut recovery",
+      "markdownFile": "help-recovery.md"
+    }
+  ]
+}

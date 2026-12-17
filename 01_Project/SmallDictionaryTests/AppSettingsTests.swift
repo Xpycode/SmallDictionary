@@ -26,6 +26,39 @@ final class AppSettingsTests: XCTestCase {
     /// `AppPreferences` test suites do; they never collide with the live profile.
     private lazy var defaults: UserDefaults = UserDefaults(suiteName: suiteName)!
 
+    func testFirstLaunchUsesRegisteredBindingOnlyOnce() {
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let settings = AppSettings(defaults: defaults)
+        let custom = HotKeyBinding(keyCode: UInt32(kVK_ANSI_J), modifiers: UInt32(optionKey | controlKey))
+        settings.hotKeyBinding = custom
+        XCTAssertNil(settings.takeWelcomeShortcut())
+        settings.registerShortcut = { _ in }
+        settings.startShortcut()
+        XCTAssertEqual(settings.takeWelcomeShortcut(), custom)
+        XCTAssertNil(settings.takeWelcomeShortcut())
+        let relaunched = AppSettings(defaults: defaults)
+        relaunched.registerShortcut = { _ in }
+        relaunched.startShortcut()
+        XCTAssertNil(relaunched.takeWelcomeShortcut())
+    }
+
+    func testRecoveryTakesPriorityOverWelcome() {
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let settings = AppSettings(defaults: defaults)
+        settings.startShortcut(otherCopy: .smallDictionary)
+        XCTAssertNil(settings.takeWelcomeShortcut())
+        settings.startShortcut()
+        XCTAssertNil(settings.takeWelcomeShortcut())
+        settings.hotKeyBinding = .init(keyCode: UInt32(kVK_ANSI_J), modifiers: UInt32(controlKey))
+        settings.registerShortcut = { if $0 != .defaultBinding { throw HotKeyError.invalidModifiers } }
+        settings.startShortcut()
+        XCTAssertEqual(settings.shortcutRecovery, .usingDefault)
+        XCTAssertNil(settings.takeWelcomeShortcut())
+        settings.registerShortcut = { _ in }
+        settings.startShortcut()
+        XCTAssertEqual(settings.takeWelcomeShortcut(), settings.hotKeyBinding)
+    }
+
     func testUpgradeWaitsForPreviousCopyAndRestoresEachPreferencesFormatOnRestart() {
         let saved = HotKeyBinding(keyCode: UInt32(kVK_ANSI_J), modifiers: UInt32(optionKey | shiftKey))
         defaults.set(Int(saved.keyCode), forKey: "hotKeyCode")

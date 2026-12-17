@@ -14,6 +14,7 @@ import os
 /// bar, so there is no File → Close item to supply the standard equivalent.
 @MainActor
 private final class SettingsWindow: NSWindow {
+    var onHelp: (() -> Void)?
 
     override func sendEvent(_ event: NSEvent) {
         if let field = firstResponder as? ShortcutRecorderField, field.isRecording {
@@ -37,6 +38,10 @@ private final class SettingsWindow: NSWindow {
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         if let field = firstResponder as? ShortcutRecorderField, field.isRecording, event.type == .keyDown {
             field.keyDown(with: event)
+            return true
+        }
+        if let onHelp, HelpShortcut.matches(event) {
+            onHelp()
             return true
         }
         let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
@@ -68,6 +73,18 @@ final class SettingsWindowController: NSObject {
 
     /// The single settings window, `nil` until the first `show()`.
     private var window: SettingsWindow?
+    private let onHelp: () -> Void
+
+    init(onHelp: @escaping () -> Void) {
+        self.onHelp = onHelp
+    }
+
+    private func loginService() -> LaunchAtLogin {
+        #if DEBUG
+        if AppSettings.testProfile != nil { return .inMemory() }
+        #endif
+        return LaunchAtLogin()
+    }
 
     // MARK: - Public API
 
@@ -147,7 +164,7 @@ final class SettingsWindowController: NSObject {
 
     private func makeWindow() -> SettingsWindow {
         let window = SettingsWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 520, height: 585),
+            contentRect: NSRect(x: 0, y: 0, width: 520, height: 645),
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
             backing: .buffered,
             defer: false
@@ -162,9 +179,12 @@ final class SettingsWindowController: NSObject {
         window.isReleasedWhenClosed = false
         // Mirrors the SwiftUI minimum in SettingsView so the window and its
         // content never fight over the smallest legal size.
-        window.contentMinSize = NSSize(width: 480, height: 545)
+        window.contentMinSize = SettingsView.minimumSize
+        window.onHelp = onHelp
 
         let hostingView = NSHostingView(rootView: SettingsView(
+            loginService: loginService(),
+            onHelp: onHelp,
             onRestart: Self.restart,
             onQuit: { NSApp.terminate(nil) }
         ))

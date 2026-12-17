@@ -106,9 +106,10 @@ final class LookupPanelController: NSObject, NSWindowDelegate {
 
     // MARK: - Init
 
-    init<Content: View>(content: Content) {
+    init<Content: View>(content: Content, onHelp: (() -> Void)? = nil) {
         let initialSize = NSSize(width: Self.panelWidth, height: PanelPresentation.searchBarHeight)
         panel = LookupPanel(contentRect: NSRect(origin: .zero, size: initialSize))
+        panel.onHelp = onHelp
 
         let hostingView = FirstMouseHostingView(rootView: content)
         hostingView.frame = NSRect(origin: .zero, size: initialSize)

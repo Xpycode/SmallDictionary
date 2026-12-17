@@ -8,7 +8,10 @@ import unittest
 
 SCRIPTS = Path(__file__).resolve().parents[1]
 RESOURCES = SCRIPTS.parent / "01_Project/SmallDictionary/Resources"
-FILES = ("Dictionary.sqlite3", "WordInfo.sqlite3", "WordInfoCredits.txt")
+HELP = RESOURCES / "Help"
+TOPICS = json.loads((HELP / "help-manifest.json").read_text())["topics"]
+FILES = ("Dictionary.sqlite3", "WordInfo.sqlite3", "WordInfoCredits.txt", "appHELP-LICENSE.txt",
+         "help-manifest.json", *(topic["markdownFile"] for topic in TOPICS))
 
 
 class PackageTests(unittest.TestCase):
@@ -37,6 +40,12 @@ class PackageTests(unittest.TestCase):
                         self.assertIn(name, result.stderr)
                         path.touch()
                     path.write_bytes(b"fixture")
+
+            nested = resources / "Help"
+            nested.mkdir()
+            for path in resources.glob("help-*"):
+                path.rename(nested / path.name)
+            self.assertNotEqual(check().returncode, 0, "Help files must be at the bundle resource root")
 
     def test_credits_match_sources(self):
         credits = (RESOURCES / "WordInfoCredits.txt").read_text(encoding="utf-8")

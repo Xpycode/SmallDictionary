@@ -47,8 +47,11 @@ BUILD_DIR="$EXPORTS_DIR/.build"          # transient: archive + export workspace
 ARCHIVE_PATH="$BUILD_DIR/$APP_NAME.xcarchive"
 
 check_resources() {
-  local directory="$1" name
-  for name in Dictionary.sqlite3 WordInfo.sqlite3 WordInfoCredits.txt; do
+  local directory="$1" name help_prefix=""
+  # Xcode flattens the source Help group into Contents/Resources.
+  if [[ "$directory" -ef "$PROJECT_DIR/$PROJECT_NAME/Resources" ]]; then help_prefix="Help/"; fi
+  for name in Dictionary.sqlite3 WordInfo.sqlite3 WordInfoCredits.txt appHELP-LICENSE.txt \
+      "${help_prefix}"help-{manifest.json,lookup.md,commands.md,settings.md,recovery.md}; do
     if [[ ! -f "$directory/$name" || ! -s "$directory/$name" || ! -r "$directory/$name" ]]; then
       echo "Missing, empty or unreadable resource: $directory/$name" >&2
       return 1

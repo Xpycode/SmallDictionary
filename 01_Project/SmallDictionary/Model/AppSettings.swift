@@ -50,6 +50,7 @@ enum PanelTheme: String, CaseIterable, Sendable {
 // MARK: - UserDefaults keys
 
 private enum SettingsKey {
+    static let didShowWelcome = "didShowWelcome"
     static let theme = "panelTheme"
     static let returnAction = "returnAction"
     static let hotKeyCode      = "hotKeyCode"
@@ -63,7 +64,24 @@ private enum SettingsKey {
 @Observable
 @MainActor
 final class AppSettings {
-    static let shared = AppSettings()
+    #if DEBUG
+    // A repeatable first-run profile for the helper. Never use a supplied live domain.
+    static let testProfile = ProcessInfo.processInfo.environment["SMALLDICTIONARY_TEST_PROFILE"]
+        .flatMap(UUID.init(uuidString:))
+    #endif
+
+    static let shared: AppSettings = {
+        #if DEBUG
+        if let testProfile {
+            let suite = "com.lucesumbrarum.SmallDictionary.Tests.\(testProfile.uuidString)"
+            guard let defaults = UserDefaults(suiteName: suite) else {
+                preconditionFailure("Cannot create isolated test defaults")
+            }
+            return AppSettings(defaults: defaults)
+        }
+        #endif
+        return AppSettings()
+    }()
 
     enum OtherCopy {
         case smallDictionary, ash
@@ -90,7 +108,10 @@ final class AppSettings {
     // A fallback applies only to this launch. Only the recorder may save a replacement.
     private(set) var shortcutRecovery: ShortcutRecovery?
 
+    @ObservationIgnored private var registeredAtStartup: HotKeyBinding?
+
     func startShortcut(otherCopy: OtherCopy? = nil) {
+        registeredAtStartup = nil
         // The two products share a defaults domain. Restart after the old
         // process exits to read its final preferences before registering.
         if let otherCopy {
@@ -104,6 +125,7 @@ final class AppSettings {
         let logger = Logger(subsystem: "com.lucesumbrarum.SmallDictionary", category: "Shortcut")
         do {
             try registerShortcut(hotKeyBinding)
+            registeredAtStartup = hotKeyBinding
             shortcutRecovery = nil
             return
         } catch {
@@ -120,6 +142,15 @@ final class AppSettings {
             logger.error("Option-Space registration failed: \(String(describing: error))")
             shortcutRecovery = .unavailable
         }
+    }
+
+    /// Called after startup registration. Recovery already explains which shortcut works.
+    func takeWelcomeShortcut() -> HotKeyBinding? {
+        guard registeredAtStartup == hotKeyBinding, !defaults.bool(forKey: SettingsKey.didShowWelcome) else {
+            return nil
+        }
+        defaults.set(true, forKey: SettingsKey.didShowWelcome)
+        return hotKeyBinding
     }
 
     func saveRegisteredShortcut(_ binding: HotKeyBinding) {
