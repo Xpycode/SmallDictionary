@@ -29,10 +29,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Search state shared by the panel views for this process lifetime.
     private lazy var viewModel = LookupViewModel(
-        store: DictionaryStore(),
+        store: Self.dictionaryStore(),
         wordInfoProvider: Bundle.main.url(forResource: "WordInfo", withExtension: "sqlite3")
             .map { WordInfoStore(databaseURL: $0) }
     )
+
+    private static func dictionaryStore() -> DictionaryStore {
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["SMALLDICTIONARY_TEST_MISSING_DATABASE"] == "1" {
+            return DictionaryStore(databaseURL: Bundle.main.bundleURL.appendingPathComponent("Missing.sqlite3"))
+        }
+        #endif
+        return DictionaryStore()
+    }
 
     /// The single settings window (created on first show()).
     private lazy var settingsWindowController = SettingsWindowController()

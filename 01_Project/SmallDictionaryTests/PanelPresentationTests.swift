@@ -62,7 +62,7 @@ final class PanelPresentationTests: XCTestCase {
         XCTAssertEqual(PanelPresentation.contentHeight(phase: .idle, presentation: .empty), 68)
         XCTAssertEqual(PanelPresentation.contentHeight(phase: .results, presentation: .empty), 68)
         XCTAssertEqual(PanelPresentation.contentHeight(phase: .noMatch, presentation: .empty), 121)
-        XCTAssertEqual(PanelPresentation.contentHeight(phase: .databaseUnavailable(reason: "test"), presentation: .empty), 177)
+        XCTAssertEqual(PanelPresentation.contentHeight(phase: .databaseUnavailable, presentation: .empty), 177)
     }
 
     func testSuggestionsAddOnlyTheirRowsAndFooterToNoMatch() {

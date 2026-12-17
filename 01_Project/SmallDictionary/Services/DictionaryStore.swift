@@ -232,7 +232,7 @@ actor DictionaryStore {
 
     private enum Backend {
         case ready(SQLiteDatabase)
-        case unavailable(reason: String)
+        case unavailable
     }
 
     private let backend: Backend
@@ -286,9 +286,8 @@ actor DictionaryStore {
         ) {
             self.backend = Self.makeBackend(at: url)
         } else {
-            self.backend = .unavailable(
-                reason: "Dictionary.sqlite3 was not found in the main bundle."
-            )
+            Self.logger.error("Dictionary.sqlite3 was not found in the main bundle.")
+            self.backend = .unavailable
         }
         self.suggestionConfiguration = suggestionConfiguration
         self.resultLimit = max(1, resultLimit)
@@ -300,7 +299,8 @@ actor DictionaryStore {
         case .success(let database):
             return .ready(database)
         case .failure(let failure):
-            return .unavailable(reason: failure.reason)
+            Self.logger.error("Could not load dictionary: \(failure.reason, privacy: .private)")
+            return .unavailable
         }
     }
 
@@ -323,8 +323,8 @@ actor DictionaryStore {
         switch backend {
         case .ready(let db):
             database = db
-        case .unavailable(let reason):
-            return .databaseUnavailable(reason: reason)
+        case .unavailable:
+            return .databaseUnavailable
         }
 
         let variants = Fold.queryVariants(for: query.trimmingCharacters(in: .whitespacesAndNewlines))
@@ -332,7 +332,7 @@ actor DictionaryStore {
 
         let work = LookupWork(configuration: suggestionConfiguration)
         return database.withProgress(work) {
-            var failure: String?
+            var tierFailed = false
             var results: [LookupResult] = []
             var seen: Set<SeenKey> = []
 
@@ -360,8 +360,8 @@ actor DictionaryStore {
                 do {
                     append(try database.rows(sql: sql, work: work, bind: bind))
                 } catch {
-                    failure = String(describing: error)
-                    Self.logger.error("Lookup tier failed for '\(query)': \(String(describing: error))")
+                    tierFailed = true
+                    Self.logger.error("Lookup tier failed: \(String(describing: error))")
                 }
             }
 
@@ -400,7 +400,7 @@ actor DictionaryStore {
 
             guard !Task.isCancelled else { return .cancelled }
             if !results.isEmpty { return .loaded(results) }
-            if let failure { return .databaseUnavailable(reason: failure) }
+            if tierFailed { return .databaseUnavailable }
             do {
                 work.beginSuggestions()
                 let keys = try SpellingSuggestions.candidates(variants: variants, work: work)
@@ -438,7 +438,7 @@ actor DictionaryStore {
                 catch LookupWork.Stop.cancelled { return .cancelled }
                 catch { Self.logger.debug("Spelling suggestion deadline expired."); return .noMatch }
                 Self.logger.error("Spelling suggestion lookup failed: \(String(describing: error))")
-                return .databaseUnavailable(reason: String(describing: error))
+                return .databaseUnavailable
             }
         }
     }

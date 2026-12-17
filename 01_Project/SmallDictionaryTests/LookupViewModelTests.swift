@@ -811,12 +811,11 @@ final class LookupViewModelTests: XCTestCase {
         viewModel.query = "haus"
         await runSearch(on: viewModel, sleeper: sleeper)
 
-        guard case .databaseUnavailable(let reason) = viewModel.phase else {
+        guard case .databaseUnavailable = viewModel.phase else {
             return XCTFail(
                 "A missing DB must surface as .databaseUnavailable, never as no-match; got \(viewModel.phase)."
             )
         }
-        XCTAssertFalse(reason.isEmpty, "The error state must carry the store's diagnostic reason.")
         XCTAssertTrue(viewModel.results.isEmpty)
     }
 

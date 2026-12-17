@@ -78,9 +78,8 @@ enum LookupState: Sendable, Equatable {
     /// The lookup ran against a healthy database but matched nothing.
     case noMatch
     /// The database is missing, unreadable or corrupt — `results` is empty and
-    /// the page must NOT be presented as "no matches found". The reason is for
-    /// logs and the error UI (e.g. "Dictionary database not found").
-    case databaseUnavailable(reason: String)
+    /// the page must NOT be presented as "no matches found". Keep diagnostics in the store.
+    case databaseUnavailable
 }
 
 /// An explicit lookup action, never a translation/copy target.
@@ -126,7 +125,5 @@ struct LookupPage: Sendable, Equatable {
     /// A database that could not be opened or read. Never render this as
     /// "no results" — it is an infrastructure error the user cannot fix by
     /// retyping the query.
-    static func databaseUnavailable(reason: String) -> LookupPage {
-        LookupPage(results: [], state: .databaseUnavailable(reason: reason))
-    }
+    static let databaseUnavailable = LookupPage(results: [], state: .databaseUnavailable)
 }

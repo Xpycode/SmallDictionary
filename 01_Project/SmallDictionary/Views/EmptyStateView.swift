@@ -36,21 +36,15 @@ struct EmptyStateView: View {
             }
             .padding(.horizontal, 18)
             .frame(height: PanelPresentation.noMatchRowHeight, alignment: .center)
-        case .databaseUnavailable(let reason):
+        case .databaseUnavailable:
             VStack(spacing: 6) {
                 Text("Dictionary unavailable")
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(Color(nsColor: PanelPalette.secondary))
-                Text("The dictionary database could not be opened. If this keeps happening, reinstall the app.")
-                    .font(.caption)
+                Text("Restart æsh and try again. If the problem continues, reinstall æsh.")
+                    .font(.callout)
                     .foregroundStyle(Color(nsColor: PanelPalette.secondary))
                     .multilineTextAlignment(.center)
-                Text(reason)
-                    .font(.caption2)
-                    .foregroundStyle(Color(nsColor: PanelPalette.secondary))
-                    .lineLimit(4)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 12)
             }
             // Fixed height so the panel's height math stays exact.
             .frame(height: PanelPresentation.unavailableHeight, alignment: .center)

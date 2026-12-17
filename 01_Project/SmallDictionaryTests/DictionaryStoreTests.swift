@@ -242,11 +242,11 @@ final class DictionaryStoreTests: XCTestCase {
 
         let page = await store.lookup("haus")
 
-        guard case .databaseUnavailable(let reason) = page.state else {
+        guard case .databaseUnavailable = page.state else {
             return XCTFail("A missing DB must surface as .databaseUnavailable, got \(page.state).")
         }
         XCTAssertTrue(page.results.isEmpty)
-        XCTAssertFalse(reason.isEmpty, "The unavailable state must carry a diagnostic reason.")
+        XCTAssertEqual(page, .databaseUnavailable)
     }
 
     func testCorruptDatabaseSurfacesUnavailableState() async throws {
@@ -258,11 +258,11 @@ final class DictionaryStoreTests: XCTestCase {
 
         let page = await store.lookup("haus")
 
-        guard case .databaseUnavailable(let reason) = page.state else {
+        guard case .databaseUnavailable = page.state else {
             return XCTFail("A corrupt DB must surface as .databaseUnavailable, got \(page.state).")
         }
         XCTAssertTrue(page.results.isEmpty)
-        XCTAssertFalse(reason.isEmpty)
+        XCTAssertEqual(page, .databaseUnavailable)
     }
 
     func testUnreadableDatabaseSurfacesUnavailableState() async throws {

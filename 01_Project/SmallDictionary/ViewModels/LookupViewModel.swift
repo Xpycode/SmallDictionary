@@ -202,8 +202,8 @@ final class LookupViewModel {
             loadWordInfo()
         case .noMatch:
             phase = .noMatch
-        case .databaseUnavailable(let reason):
-            phase = .databaseUnavailable(reason: reason)
+        case .databaseUnavailable:
+            phase = .databaseUnavailable
         }
     }
 
@@ -546,7 +546,7 @@ final class LookupViewModel {
         case noMatch
         /// The database is missing, unreadable or corrupt. Never render this
         /// as "no results" — it is an infrastructure error.
-        case databaseUnavailable(reason: String)
+        case databaseUnavailable
     }
 
     // MARK: - CopyTarget
