@@ -73,4 +73,19 @@ final class HelpTests: XCTestCase {
         model.reconcileSelectionWithFilter()
         XCTAssertEqual(model.selection, "lookup")
     }
+
+    func testSettingsHelpCoversSupportButtons() throws {
+        let resources = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("SmallDictionary/Resources/Help")
+        let content = try HelpContent(manifest: "help-manifest", in: XCTUnwrap(Bundle(url: resources)))
+        let settings = try XCTUnwrap(content.topics.first { $0.id == "settings" })
+        for label in ["Send Feedback…", "Leave a Tip", "Release Notes…"] {
+            XCTAssertTrue(settings.markdown.contains(label), label)
+        }
+        let model = HelpViewModel(content: content)
+        for query in ["feedback", "tip"] {
+            model.searchText = query
+            XCTAssertTrue(model.searchHits.contains { $0.topic.id == "settings" }, query)
+        }
+    }
 }

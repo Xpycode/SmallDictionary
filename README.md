@@ -27,6 +27,14 @@ without a network connection.
 - **Fully offline.** About 275,000 entries from WikDict are bundled. The app makes no network
   connections at all.
 
+## Feedback, tips and release notes
+
+Settings has **Send Feedback…**, **Leave a Tip** and **Release Notes…** buttons. Each opens a page
+in your default browser. The feedback form is public only after you tick the consent box and
+submit it, and tipping is optional. The link carries only the product name, plus the version for
+feedback. æsh itself still makes no network requests. æsh 1.1 has no automatic updates, so
+upgrading means installing the new version yourself.
+
 ## Download
 
 The [current download](https://apps.lucesumbrarum.com/apps/smalldictionary.html) is

@@ -15,4 +15,16 @@ Click the **Lookup shortcut** field, then press a key together with Command, Opt
 
 Turn on **Launch at Login** in Settings if you want æsh to start automatically when you log in to your Mac. This is optional.
 
+## Feedback, tips and release notes
+
+Settings has three buttons. Each one opens a page in your default browser.
+
+- **Send Feedback…** opens a feedback form. The form is public only after you tick the consent box and submit it.
+- **Leave a Tip** opens a tip page. Tipping is optional, and continuing is your choice.
+- **Release Notes…** opens the list of changes in each version.
+
+The link carries only the product name. The feedback link also carries the version. æsh itself makes no network requests. Your browser does.
+
+æsh 1.1 has no automatic updates. To upgrade, download the new version and install it yourself. **Release Notes…** shows what changed.
+
 Closing Settings leaves æsh running in the background. Click **Quit** to stop it.
