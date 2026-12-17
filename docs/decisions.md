@@ -141,3 +141,17 @@ gzip for this supplemental database. The approved rebuild matched the measured c
 the agreed sense and adjective coverage.
 **Consequences:** Keep both databases offline. Fail promotion above either ceiling.
 The compressed database measurement is separate from the final package size.
+
+## D-0013 — Publish as æsh and keep the SmallDictionary bundle identifier (2026-12-16)
+
+The released app uses the name SmallDictionary and an ä placeholder icon. The user chose
+lowercase æsh after comparing the wordmarks, then approved the name throughout the app.
+
+Use æsh for the product, executable, display name, Settings and distribution filenames.
+Use æ on the bookmark and spine. Keep the SmallDictionary project, scheme, Swift module,
+preference keys and `com.lucesumbrarum.SmallDictionary` identifier.
+
+An icon-only change would leave the old name in Finder and Settings. Changing the identifier
+could separate existing users from their preferences. Keeping it lets the new build use the
+same preferences domain. The filename change still allows both apps to coexist, so verify
+upgrading from the released app, shortcut registration and saved settings before shipping.

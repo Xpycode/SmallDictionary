@@ -2,7 +2,8 @@
 
 | Date | Session | Focus |
 |------|---------|-------|
-| [2026-12-16](2026-12-16.md) | Settings, synonym navigation and æsh | Settings and navigation pushed. User accepted æsh branding locally (E3). 188 Swift and 18 Python tests passed. Atlas cleanup pending. Settings Tab issue deferred. |
+| [2026-12-17](2026-12-17.md) | [Release verification](2026-12-17.md#resume-release-review) | All 5 checks passed on æsh 1.1.0. Verified both dark themes, restored Atlas and archived the plan. Run `/check ship` before release. |
+| [2026-12-16](2026-12-16.md) | [Settings, synonym navigation and æsh](2026-12-16.md#signed-release-candidate) | Settings, navigation and branding pushed. Both ship blockers fixed locally. 193 hostless tests passed. Notarized 1.1.0 build 1100 and verified offline lookup and upgrades. Settings Tab issue deferred. |
 | [2026-12-15](2026-12-15.md) | Shortcut recorder | Verified capture, cancellation, persistence and reset. User review next. |
 | [2026-12-14](2026-12-14.md) | Two-column navigation | User chose plain Left Arrow and Right Arrow to switch columns. Aligned layout accepted after Atlas checks and user trial. Recorder reference confirmed. |
 | [2026-12-13](2026-12-13.md) | Spelling trial accepted | Layout and keyboard flow accepted. Book spine implemented and verified in both appearances. User review next. Integration parked. |

@@ -1,5 +1,7 @@
 # Tasks
 
+Completed plan · [æsh release readiness](plans/2026-12-17-ash-release-readiness.md#release-verification)
+
 ## Branding
 
 - [x] The user accepted [æsh and the final icon](sessions/2026-12-16.md#branding-acceptance) on December 16 (E3). Version 1.0.0 shipped as SmallDictionary with the ä placeholder.
@@ -104,6 +106,26 @@ Next pickup: [Synonyms and origins data trial](sessions/2026-12-11.md#resume-syn
 The approved 608 × 68 pt design is implemented in both appearances. The user liked the prototype and requested two-column navigation. [Verification](sessions/2026-12-13.md#book-spine)
 
 ## Backlog
+
+### v1.1 follow-ups from the [ship audit](sessions/2026-12-16.md#ship-audit)
+
+**Should fix**
+
+- [ ] [v1.1] Teach the active lookup shortcut on first launch.
+- [ ] [v1.1] Provide offline Help with keyboard commands, reachable with Command-Shift-Question Mark.
+- [ ] [v1.1] Offer launch at login in Settings.
+- [ ] [v1.1] Keep paths and SQLite details in diagnostics. Show a short recovery message in the panel.
+- [ ] [v1.1] Show the build number alongside the version in About. Release numbering is tracked in [R1](plans/2026-12-17-ash-release-readiness.md#release-verification).
+- [ ] [v1.1] Update the build instructions to include WordInfo generation before XcodeGen and the
+  hostless `SmallDictionaryChecks` scheme. Separate interactive panel tests from headless checks.
+
+**Polish**
+
+- [ ] [v1.1] Add user-initiated feedback and support links while keeping the app offline.
+- [ ] [v1.1] Write release notes covering the rename and new features.
+- [ ] [v1.1] Refresh screenshots for the accepted æsh design.
+
+### Other projects
 
 - 2026-12-12 · LaunchAway follow-up remains open. Aloft has Restart and Quit, and no matching controls were found in LaunchAway. [SmallDictionary implementation and verification](sessions/2026-12-16.md#restart-and-quit) completed and accepted on December 16.
 
