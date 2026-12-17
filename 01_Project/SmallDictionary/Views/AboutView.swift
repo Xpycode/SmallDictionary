@@ -3,7 +3,10 @@ import SwiftUI
 
 struct AboutView: View {
     private var version: String {
-        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "Unknown"
+        AppIdentity.versionLabel(
+            version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
+            build: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
+        )
     }
 
     var body: some View {
@@ -20,7 +23,7 @@ struct AboutView: View {
                         .tracking(-1)
                         .accessibilityLabel("About \(AppIdentity.name)")
                         .accessibilityAddTraits(.isHeader)
-                    Text("Version \(version)")
+                    Text(verbatim: version)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

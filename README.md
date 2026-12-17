@@ -8,12 +8,12 @@ without a network connection.
 ![The æsh lookup panel showing translations for a German word](03_Screenshots/panel.png)
 -->
 
-## Features
+## Features in æsh
 
-- **One hotkey.** Option-Space opens a small panel over whatever you're doing; Escape closes it.
-  The app has no Dock or menu-bar icon. Change the shortcut in Settings (Command-Comma while the
-  panel is open).
-- **Both directions, no switch.** Type German or English; the language is detected for you.
+- **One hotkey.** Option-Space opens the lookup panel. Escape clears your search. If the
+  field is already empty, Escape closes the panel. The app has no Dock or menu-bar icon.
+- **Settings.** Press Command-Comma in the panel to change the lookup shortcut or theme.
+- **Both directions, no switch.** Type German or English and æsh detects the language.
 - **Ranked results.** Exact matches first, then words that start with your text, then words that
   contain it.
 - **Forgiving spelling.** Case and accents are ignored, and `strasse` finds *Straße*.
@@ -47,27 +47,63 @@ Option-Space fallback leaves your saved choice intact.
 
 ## Build from source
 
-The Xcode project and scheme retain the name `SmallDictionary` and produce `æsh.app`.
+Use Xcode 16 or later, [XcodeGen](https://github.com/yonaskolb/XcodeGen) and Python 3.11 or
+later. Run the commands from the repository root.
 
-Requires Xcode 16+, [XcodeGen](https://github.com/yonaskolb/XcodeGen) and network access to
-`download.wikdict.com` for the one-time data download.
+### Prepare the data
+
+On a fresh checkout, build **both** databases before running XcodeGen so it includes
+`Dictionary.sqlite3` and `WordInfo.sqlite3` in the app. Git ignores both files. The first
+build needs network access and room for about 3.1 GB of source archives plus build outputs.
+
+The [WordInfo manifest](scripts/wordinfo/sources.json) pins the WikDict database and the
+OpenThesaurus, Open English Wordnet and Kaikki archives by SHA-256. Skip the first command
+if you already have the matching WikDict database. Omit `--fetch` to use local archives.
 
 ```sh
-./scripts/fetch-dictionary.sh          # downloads WikDict data, builds Resources/Dictionary.sqlite3
-cd 01_Project && xcodegen generate     # project.yml is the source of truth
-xcodebuild -project SmallDictionary.xcodeproj -scheme SmallDictionary -configuration Debug build
-xcodebuild test -project SmallDictionary.xcodeproj -scheme SmallDictionary
+./scripts/fetch-dictionary.sh
+python3 scripts/wordinfo/sources.py --fetch
+python3 scripts/build-wordinfo.py --manifest scripts/wordinfo/sources.json --verify-sample
 ```
 
-The dictionary database is a build-time download and is never committed. See
-[`scripts/README.md`](scripts/README.md) for the data pipeline and the release script.
+Download URLs can change to newer snapshots. If a checksum fails, stop and restore the
+matching data from a trusted copy. See the [data and release guide](scripts/README.md)
+for cache locations and snapshot updates.
+
+### Build the app
+
+The `SmallDictionary` scheme builds `æsh.app`.
+
+```sh
+(cd 01_Project && xcodegen generate) &&
+xcodebuild -project 01_Project/SmallDictionary.xcodeproj -scheme SmallDictionary -configuration Debug build
+```
+
+### Run the tests
+
+The hostless `SmallDictionaryChecks` scheme runs tests without launching æsh or registering
+its global shortcut. For routine checks, exclude the tests that display real windows.
+
+```sh
+xcodebuild test -project 01_Project/SmallDictionary.xcodeproj -scheme SmallDictionaryChecks \
+  -skip-testing:SmallDictionaryTests/PanelControllerTests
+```
+
+**Interactive tests only.** Run these separately in a graphical macOS session where it's
+safe to show and hide panels and monitor clicks outside them.
+
+```sh
+xcodebuild test -project 01_Project/SmallDictionary.xcodeproj -scheme SmallDictionaryChecks \
+  -only-testing:SmallDictionaryTests/PanelControllerTests
+```
 
 ## Dictionary data
 
-Dictionary data is provided by [WikDict](https://wikdict.com/), derived from
+Translations are provided by [WikDict](https://wikdict.com/), derived from
 [Wiktionary](https://www.wiktionary.org/), and licensed under
 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). The credit also appears in the
-app's About window.
+app's About window. The [WordInfo credits](01_Project/SmallDictionary/Resources/WordInfoCredits.txt)
+cover the additional sources and licenses for synonyms, related words and word origins.
 
 <!-- LICENSE for the app code: not chosen yet (TASKS Inbox). Add a section here once LICENSE exists. -->
 
