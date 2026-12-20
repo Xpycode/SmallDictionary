@@ -33,10 +33,12 @@ struct LookupPresentation: Equatable, Sendable {
         let id: TargetID
         let text: String
         var region: String? = nil
+        var note: String? = nil
 
         /// Keep usage labels out of the copy, lookup and identity paths.
         var displayText: String {
             let word = region.map { "\(text) (\($0))" } ?? text
+            if let note, !note.isEmpty { return "\(word) — \(note)" }
             return isHeadwordFallback ? "\(word) (headword; no translation)" : word
         }
 
@@ -62,7 +64,8 @@ struct LookupPresentation: Equatable, Sendable {
             } else {
                 targets = result.translations.enumerated().map { index, text in
                     Target(id: .translation(resultID: result.id, index: index, generation: generation),
-                           text: text, region: result.lang == .english ? GermanUsage.region(for: text) : nil)
+                           text: text, region: result.lang == .english ? GermanUsage.region(for: text) : nil,
+                           note: result.personalEntries[text]?.note)
                 }
             }
         }

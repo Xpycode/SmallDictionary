@@ -15,7 +15,7 @@ DB = ROOT / "01_Project/SmallDictionary/Resources/Dictionary.sqlite3"
 CORPUS = ROOT / "04_Exports/UIFollowUp/TypoSpike/cases.json"
 SOURCE_ROOT = ROOT / "01_Project/SmallDictionary"
 SOURCES = [SOURCE_ROOT / part for part in (
-    "Services/DictionaryStore.swift", "Services/DictionaryModels.swift",
+    "Services/PersonalDictionaryStore.swift", "Services/DictionaryStore.swift", "Services/DictionaryModels.swift",
     "Services/SpellingSuggestions.swift", "Services/Fold.swift",
     "ViewModels/LookupViewModel.swift", "Views/LookupPresentation.swift")]
 SOURCES += [ROOT / "scripts/typo-benchmark.swift"]

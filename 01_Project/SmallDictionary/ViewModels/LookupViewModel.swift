@@ -40,11 +40,12 @@ final class LookupViewModel {
 
     /// Current search text, fed live from the search field.
     var query: String = "" {
-        didSet { queryDidChange(from: oldValue) }
+        didSet { if query != oldValue { refreshLookup() } }
     }
 
     /// What the results area should show. `.idle` covers both "panel just
     /// opened" and "the user cleared the field" — no lookup ever runs for it.
+    private(set) var personalDictionaryWarning: String?
     private(set) var phase: Phase = .idle
 
     /// Rows to display while `phase == .results`; empty in every other phase.
@@ -55,7 +56,7 @@ final class LookupViewModel {
     private(set) var suggestions: [SpellingSuggestion] = []
     private(set) var selectedSuggestionID: String?
     private(set) var suggestionGeneration: UInt64 = 0
-    private var browsingResults = false
+    private(set) var browsingResults = false
     private var preferredSynonymColumn: Int?
     private var lastTranslation: LookupPresentation.TargetID?
     private var selectionLookupPending = false
@@ -128,8 +129,8 @@ final class LookupViewModel {
 
     // MARK: - Query pipeline
 
-    private func queryDidChange(from oldValue: String) {
-        guard query != oldValue else { return }
+    func refreshLookup() {
+        personalDictionaryWarning = nil
         resumeEditing()
         lastTranslation = nil
 
@@ -191,6 +192,7 @@ final class LookupViewModel {
     private func apply(_ page: LookupPage, query: String) {
         selectionLookupPending = false
         clearCopyFeedback()
+        personalDictionaryWarning = page.personalDictionaryWarning
         suggestions = page.state == .noMatch && page.results.isEmpty ? page.suggestions : []
         selectedSuggestionID = nil
         results = page.results

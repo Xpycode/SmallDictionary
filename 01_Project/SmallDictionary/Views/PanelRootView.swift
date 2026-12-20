@@ -24,6 +24,7 @@ struct PanelRootView: View {
     let onConfirm: (Bool) -> Void
     let onEscape: () -> Void
     let onOpenSettings: () -> Void
+    let onPersonalEntry: ((PersonalEditorRequest) -> Void)?
     /// Reports the content's desired panel height (Spotlight-style resizing).
     var onHeightChange: (CGFloat) -> Void = { _ in }
 
@@ -32,12 +33,14 @@ struct PanelRootView: View {
         onConfirm: @escaping (Bool) -> Void = { _ in },
         onEscape: @escaping () -> Void = {},
         onOpenSettings: @escaping () -> Void = {},
+        onPersonalEntry: ((PersonalEditorRequest) -> Void)? = nil,
         onHeightChange: @escaping (CGFloat) -> Void = { _ in }
     ) {
         self.viewModel = viewModel
         self.onConfirm = onConfirm
         self.onEscape = onEscape
         self.onOpenSettings = onOpenSettings
+        self.onPersonalEntry = onPersonalEntry
         self.onHeightChange = onHeightChange
     }
 
@@ -56,7 +59,7 @@ struct PanelRootView: View {
     /// Height the content currently wants — pure, derived from view-model
     /// state, so it changes exactly when the panel should resize.
     private var contentHeight: CGFloat {
-        PanelPresentation.contentHeight(phase: viewModel.phase, presentation: viewModel.presentation, width: contentWidth, suggestionCount: viewModel.suggestions.count, footerHeight: footerHeight)
+        PanelPresentation.contentHeight(phase: viewModel.phase, presentation: viewModel.presentation, width: contentWidth, suggestionCount: viewModel.suggestions.count, footerHeight: footerHeight) + (viewModel.personalDictionaryWarning == nil ? 0 : 30)
     }
 
     var body: some View {
@@ -69,6 +72,10 @@ struct PanelRootView: View {
             VStack(spacing: 0) {
                 searchRow
                     .frame(height: PanelPresentation.searchBarHeight)
+
+                if let warning = viewModel.personalDictionaryWarning {
+                    Text(warning).font(.caption).frame(height: 30)
+                }
 
                 // Divider + results area only exist when there is something
                 // below the bar, so idle collapses to the bare search bar.
@@ -271,9 +278,21 @@ struct PanelRootView: View {
                 onConfirm: onConfirm,
                 shortcutHelp: footerAccessibilityLabel,
                 onOpenSettings: onOpenSettings,
+                onPersonalAdd: onPersonalEntry.map { open in { open(viewModel.addPersonalRequest) } },
+                onPersonalEdit: onPersonalEntry.map { open in {
+                    guard let request = viewModel.editPersonalRequest else { return false }
+                    open(request)
+                    return true
+                } },
                 onEscape: onEscape
             )
 
+            if let open = onPersonalEntry {
+                PersonalDictionaryActions(addTitle: viewModel.phase == .results ? "Add translation…" : "Add entry…",
+                    canEdit: viewModel.editPersonalRequest != nil, onAdd: { open(viewModel.addPersonalRequest) },
+                    onEdit: { if let request = viewModel.editPersonalRequest { open(request) } })
+                    .frame(width: 26, height: 24)
+            }
             GearButton { onOpenSettings() }
                 .frame(width: 24, height: 24)
         }

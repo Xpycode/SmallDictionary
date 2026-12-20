@@ -10,6 +10,8 @@ final class PanelSearchField: NSTextField {
 
     /// Command-Comma action (opens Settings); owned by the representable.
     var onSettingsCommand: (() -> Void)?
+    var onPersonalAdd: (() -> Void)?
+    var onPersonalEdit: (() -> Bool)?
     weak var modeModel: LookupViewModel?
     var onCommandReturn: (() -> Void)?
 
@@ -36,6 +38,11 @@ final class PanelSearchField: NSTextField {
             return true
         }
         switch event.charactersIgnoringModifiers?.lowercased() {
+        case "n" where onPersonalAdd != nil:
+            onPersonalAdd?()
+            return true
+        case "e" where onPersonalEdit?() == true:
+            return true
         case "a":
             modeModel?.resumeEditing()
             if let editor = currentEditor() {
@@ -77,6 +84,8 @@ struct SearchField: NSViewRepresentable {
     var shortcutHelp: String = ""
     /// Command-Comma: opens Settings (same action as the gear).
     var onOpenSettings: () -> Void = {}
+    var onPersonalAdd: (() -> Void)?
+    var onPersonalEdit: (() -> Bool)?
     var onEscape: () -> Void = {}
 
     // MARK: - NSViewRepresentable
@@ -118,6 +127,8 @@ struct SearchField: NSViewRepresentable {
         context.coordinator.onConfirm = onConfirm
         field.toolTip = shortcutHelp
         context.coordinator.onEscape = onEscape
+        (field as? PanelSearchField)?.onPersonalAdd = onPersonalAdd
+        (field as? PanelSearchField)?.onPersonalEdit = onPersonalEdit
         (field as? PanelSearchField)?.modeModel = viewModel
         (field as? PanelSearchField)?.onSettingsCommand = { [onOpenSettings] in onOpenSettings() }
         (field as? PanelSearchField)?.onCommandReturn = { [onConfirm] in onConfirm(true) }

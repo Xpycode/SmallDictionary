@@ -26,6 +26,7 @@ struct LookupResult: Sendable, Equatable {
     let maxScore: Double?
     /// Relative importance (frequency-derived). `nil` when NULL.
     let relImportance: Double?
+    var personalEntries: [String: PersonalDictionaryEntry] = [:]
 }
 
 /// WikDict's compact translation lists omit usage regions. Match whole German
@@ -102,6 +103,7 @@ struct LookupPage: Sendable, Equatable {
     let state: LookupState
     let suggestions: [SpellingSuggestion]
     /// Cancelled pages are transport outcomes only; consumers must not publish them.
+    var personalDictionaryWarning: String? = nil
     let isCancelled: Bool
 
     init(results: [LookupResult], state: LookupState,

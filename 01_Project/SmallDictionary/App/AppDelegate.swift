@@ -27,20 +27,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: - Runtime graph
 
+    private let personalStore = PersonalDictionaryStore()
+    private lazy var personalEditor = PersonalDictionaryEditor(store: personalStore)
+
     /// Search state shared by the panel views for this process lifetime.
     private lazy var viewModel = LookupViewModel(
-        store: Self.dictionaryStore(),
+        store: dictionaryStore(),
         wordInfoProvider: Bundle.main.url(forResource: "WordInfo", withExtension: "sqlite3")
             .map { WordInfoStore(databaseURL: $0) }
     )
 
-    private static func dictionaryStore() -> DictionaryStore {
+    private func dictionaryStore() -> DictionaryStore {
         #if DEBUG
         if ProcessInfo.processInfo.environment["SMALLDICTIONARY_TEST_MISSING_DATABASE"] == "1" {
             return DictionaryStore(databaseURL: Bundle.main.bundleURL.appendingPathComponent("Missing.sqlite3"))
         }
         #endif
-        return DictionaryStore()
+        return DictionaryStore(personalStore: personalStore)
     }
 
     private var welcomeWindow: WelcomeWindow?
@@ -93,6 +96,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 // activation to the ordinary Settings window.
                 self?.panelController.dismiss()
                 self?.settingsWindowController.show()
+            },
+            onPersonalEntry: { [weak self] request in
+                guard let self else { return }
+                self.panelController.dismiss()
+                self.personalEditor.show(entry: request.entry, isSaved: request.isSaved) { [weak self] changed in
+                    guard let self else { return }
+                    if changed { self.viewModel.refreshLookup() }
+                    self.panelController.summon()
+                }
             },
             onHeightChange: { heightRelay.send($0) }
         ), onHelp: { [weak self] in

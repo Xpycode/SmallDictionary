@@ -16,6 +16,7 @@ macos = app / 'Contents/MacOS'
 macos.mkdir(parents=True, exist_ok=True)
 source_root = root / '01_Project/SmallDictionary'
 paths = [source_root / path for path in [
+    'Services/PersonalDictionaryStore.swift', 'Views/PersonalDictionaryActions.swift',
     'Services/DictionaryModels.swift', 'Services/DictionaryStore.swift',
     'Services/Fold.swift', 'Services/SpellingSuggestions.swift',
     'Services/WordInfo.swift', 'Views/ModeBar.swift', 'Model/AppSettings.swift',

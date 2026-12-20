@@ -235,6 +235,7 @@ actor DictionaryStore {
         case unavailable
     }
 
+    private let personalStore: PersonalDictionaryStore?
     private let backend: Backend
     private let suggestionConfiguration: SuggestionWorkConfiguration
     private let resultLimit: Int
@@ -259,9 +260,11 @@ actor DictionaryStore {
         databaseURL: URL,
         resultLimit: Int = DictionaryStore.defaultResultLimit,
         substringFallbackThreshold: Int = DictionaryStore.defaultSubstringFallbackThreshold,
-        suggestionConfiguration: SuggestionWorkConfiguration = .init()
+        suggestionConfiguration: SuggestionWorkConfiguration = .init(),
+        personalStore: PersonalDictionaryStore? = nil
     ) {
         self.backend = Self.makeBackend(at: databaseURL)
+        self.personalStore = personalStore
         self.suggestionConfiguration = suggestionConfiguration
         self.resultLimit = max(1, resultLimit)
         self.substringFallbackThreshold = max(0, substringFallbackThreshold)
@@ -279,7 +282,8 @@ actor DictionaryStore {
     public init(
         resultLimit: Int = DictionaryStore.defaultResultLimit,
         substringFallbackThreshold: Int = DictionaryStore.defaultSubstringFallbackThreshold,
-        suggestionConfiguration: SuggestionWorkConfiguration = .init()
+        suggestionConfiguration: SuggestionWorkConfiguration = .init(),
+        personalStore: PersonalDictionaryStore? = nil
     ) {
         if let url = Bundle.main.url(
             forResource: Self.bundledDatabaseName, withExtension: "sqlite3"
@@ -289,6 +293,7 @@ actor DictionaryStore {
             Self.logger.error("Dictionary.sqlite3 was not found in the main bundle.")
             self.backend = .unavailable
         }
+        self.personalStore = personalStore
         self.suggestionConfiguration = suggestionConfiguration
         self.resultLimit = max(1, resultLimit)
         self.substringFallbackThreshold = max(0, substringFallbackThreshold)
@@ -330,29 +335,56 @@ actor DictionaryStore {
         let variants = Fold.queryVariants(for: query.trimmingCharacters(in: .whitespacesAndNewlines))
         guard !variants.isEmpty else { return .noMatch }
 
+        var entries: [PersonalDictionaryEntry] = []
+        var warning: String?
+        do {
+            entries = try await personalStore?.entries() ?? []
+        } catch {
+            warning = "Could not read the personal dictionary."
+            Self.logger.error("Personal dictionary read failed: \(error.localizedDescription, privacy: .private)")
+        }
+        guard !Task.isCancelled else { return .cancelled }
+        let overlay = PersonalOverlay(entries: entries, variants: variants)
         let work = LookupWork(configuration: suggestionConfiguration)
-        return database.withProgress(work) {
+        var page: LookupPage = database.withProgress(work) {
             var tierFailed = false
             var results: [LookupResult] = []
             var seen: Set<SeenKey> = []
+            // A moved override can remove one bundled row. Fetch enough to refill its slot.
+            let tierLimit = Int32(clamping: resultLimit + overlay.originals.count)
 
             func append(_ rows: [SQLiteDatabase.Row]) {
-                for row in rows where results.count < resultLimit {
+                for row in rows {
                     let key = SeenKey(lang: row.lang, headword: row.headword)
+                    guard let lang = DictionaryLanguage(rawValue: row.lang),
+                          seen.insert(key).inserted else { continue }
+                    if let result = overlay.result(key, language: lang, row: row) { results.append(result) }
+                }
+            }
+
+            func appendPersonal(_ keys: [SeenKey]) {
+                for key in keys {
+                    guard results.count < resultLimit, !Task.isCancelled else { break }
                     guard !seen.contains(key) else { continue }
-                    guard let lang = DictionaryLanguage(rawValue: row.lang) else {
-                        Self.logger.error("Skipping row with unknown lang '\(row.lang)' for headword '\(row.headword)'.")
-                        continue
+                    guard let language = DictionaryLanguage(rawValue: key.lang) else { continue }
+                    // Fetch the underlying row even when its bundled score falls below the tier limit.
+                    do {
+                        let rows = try database.rows(sql: """
+                            SELECT lang, written_rep, trans_list, max_score, rel_importance FROM lookup
+                            WHERE fold = ?1 AND lang = ?2 AND written_rep = ?3 ORDER BY max_score DESC LIMIT 1
+                            """, work: work) {
+                            SQLiteDatabase.bindText(Fold.fold(key.headword), at: 1, to: $0)
+                            SQLiteDatabase.bindText(key.lang, at: 2, to: $0)
+                            SQLiteDatabase.bindText(key.headword, at: 3, to: $0)
+                        }
+                        append(rows)
+                    } catch {
+                        tierFailed = true
+                        Self.logger.error("Bundled personal-pair lookup failed: \(error.localizedDescription, privacy: .private)")
                     }
-                    seen.insert(key)
-                    let words = TransListParser.parse(row.transList)
-                    results.append(LookupResult(
-                        lang: lang,
-                        headword: row.headword,
-                        translations: lang == .english ? GermanUsage.ordered(words) : words,
-                        maxScore: row.maxScore,
-                        relImportance: row.relImportance
-                    ))
+                    if seen.insert(key).inserted, let result = overlay.result(key, language: language, row: nil) {
+                        results.append(result)
+                    }
                 }
             }
 
@@ -366,10 +398,8 @@ actor DictionaryStore {
             }
 
             // Tier 1 — exact, both variants. Cheap, index-served.
-            // (A later tier's SQL LIMIT must budget for rows earlier tiers already
-            // claimed — dedup drops them — so LIMIT = rows still wanted + seen.)
+            appendPersonal(overlay.exact)
             for variant in variants where !Task.isCancelled {
-                let tierLimit = Int32(resultLimit - results.count + seen.count)
                 run(Self.exactSQL) { statement in
                     SQLiteDatabase.bindText(variant, at: 1, to: statement)
                     sqlite3_bind_int(statement, 2, tierLimit)
@@ -377,9 +407,9 @@ actor DictionaryStore {
             }
 
             // Tier 2 — prefix range, both variants.
+            appendPersonal(overlay.prefix)
             if results.count < resultLimit && !Task.isCancelled {
                 for variant in variants where results.count < resultLimit && !Task.isCancelled {
-                    let tierLimit = Int32(resultLimit - results.count + seen.count)
                     run(Self.prefixSQL) { statement in
                         SQLiteDatabase.bindText(variant, at: 1, to: statement)
                         sqlite3_bind_int(statement, 2, tierLimit)
@@ -390,7 +420,6 @@ actor DictionaryStore {
             // Tier 3 — substring, only when the cheap tiers found too little.
             if results.count < substringFallbackThreshold && !Task.isCancelled {
                 for variant in variants where results.count < resultLimit && !Task.isCancelled {
-                    let tierLimit = Int32(resultLimit - results.count + seen.count)
                     run(Self.substringSQL) { statement in
                         SQLiteDatabase.bindText(Self.likePattern(variant), at: 1, to: statement)
                         sqlite3_bind_int(statement, 2, tierLimit)
@@ -399,7 +428,7 @@ actor DictionaryStore {
             }
 
             guard !Task.isCancelled else { return .cancelled }
-            if !results.isEmpty { return .loaded(results) }
+            if !results.isEmpty { return .loaded(Array(results.prefix(resultLimit))) }
             if tierFailed { return .databaseUnavailable }
             do {
                 work.beginSuggestions()
@@ -440,6 +469,59 @@ actor DictionaryStore {
                 Self.logger.error("Spelling suggestion lookup failed: \(String(describing: error))")
                 return .databaseUnavailable
             }
+        }
+        page.personalDictionaryWarning = warning
+        return page
+    }
+
+    private struct PersonalOverlay {
+        var originals: Set<PersonalDictionaryOriginal> = []
+        var exact: [SeenKey] = []
+        var prefix: [SeenKey] = []
+        var words: [SeenKey: [String]] = [:]
+        var metadata: [SeenKey: [String: PersonalDictionaryEntry]] = [:]
+
+        init(entries: [PersonalDictionaryEntry], variants: [String]) {
+            for entry in entries {
+                if let original = entry.original { originals.insert(original) }
+                add(entry, language: entry.language, word: entry.headword, translation: entry.translation, variants: variants)
+                if entry.showInReverse {
+                    add(entry, language: entry.language == .english ? .german : .english,
+                        word: entry.translation, translation: entry.headword, variants: variants)
+                }
+            }
+        }
+
+        private mutating func add(_ entry: PersonalDictionaryEntry, language: DictionaryLanguage,
+                                  word: String, translation: String, variants: [String]) {
+            let folded = Fold.fold(word)
+            let key = SeenKey(lang: language.rawValue, headword: word)
+            if words[key] == nil {
+                if variants.contains(folded) {
+                    exact.append(key)
+                } else if variants.contains(where: { folded.hasPrefix($0) }) {
+                    prefix.append(key)
+                }
+            }
+            guard metadata[key]?[translation] == nil else { return }
+            words[key, default: []].append(translation)
+            metadata[key, default: [:]][translation] = entry
+        }
+
+        func result(_ key: SeenKey, language: DictionaryLanguage, row: SQLiteDatabase.Row?) -> LookupResult? {
+            var translations = words[key] ?? []
+            var unique = Set(translations)
+            let bundled = row.map { TransListParser.parse($0.transList) } ?? []
+            func isVisible(_ word: String) -> Bool {
+                !originals.contains(.init(language: language, headword: key.headword, translation: word))
+            }
+            let remaining = bundled.filter(isVisible)
+            let ordered = language == .english ? GermanUsage.ordered(remaining) : remaining
+            translations.append(contentsOf: ordered.filter { isVisible($0) && unique.insert($0).inserted })
+            guard bundled.isEmpty || !translations.isEmpty else { return nil }
+            return LookupResult(lang: language, headword: key.headword, translations: translations,
+                                maxScore: row?.maxScore, relImportance: row?.relImportance,
+                                personalEntries: metadata[key] ?? [:])
         }
     }
 
