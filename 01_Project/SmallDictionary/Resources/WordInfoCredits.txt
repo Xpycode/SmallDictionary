@@ -24,10 +24,10 @@ For the authors of each passage, see the history of the article shown in Origins
 
 Translations and headwords
 WikDict • Data from Wiktionary contributors via DBnary • CC BY-SA 4.0
-WikDict SQLite 2, local bundle fingerprinted 2026-12-12
+WikDict SQLite 2, locally amended 2026-12-20
 https://wikdict.com
 https://download.wikdict.com/dictionaries/sqlite/2/
-We combined both translation directions and used the headwords and rankings to match synonyms and origins.
+We combined both translation directions and used the headwords and rankings to match synonyms and origins. We added “outage” for a service Ausfall and “Regenschirm” for the informal British word “brolly”.
 
 Data licenses
 The adapted databases, including our changes, are available under Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0).
