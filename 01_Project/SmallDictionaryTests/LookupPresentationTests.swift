@@ -6,6 +6,54 @@ final class LookupPresentationTests: XCTestCase {
         LookupResult(lang: language, headword: word, translations: translations, maxScore: nil, relImportance: nil)
     }
 
+    func testMatchRangesBelongOnlyToAcceptedOriginals() {
+        let page = LookupPresentation(query: "  STRASSE  ", results: [
+            result("Straße", .german, ["Straße"]), result("eine Straße", .german, []),
+            result("Nebenstraße Straße"), result("Straßenbahn")
+        ])
+        XCTAssertEqual(page.headwords.map(\.matchRange), [
+            NSRange(location: 0, length: 6), NSRange(location: 5, length: 6), nil, NSRange(location: 0, length: 6)
+        ])
+        XCTAssertTrue(page.selectableTargets.allSatisfy { $0.matchRange == nil })
+        XCTAssertEqual(page.headwords.first?.text, "Straße")
+    }
+
+    func testPersonalPairMembershipIsIndependentOfNoteAndRegion() {
+        var row = result("bike", .english, ["Velo", "Fahrrad", "Rad"])
+        row.personalEntries = [
+            "Velo": PersonalDictionaryEntry(language: .english, headword: "bike", translation: "Velo"),
+            "Rad": PersonalDictionaryEntry(language: .english, headword: "bike", translation: "Rad", note: "informal")
+        ]
+        let page = LookupPresentation(query: "bike", results: [row])
+        XCTAssertEqual(page.headwords.first?.isPersonal, false)
+        XCTAssertEqual(page.selectableTargets.map(\.isPersonal), [true, false, true])
+        XCTAssertEqual(page.selectableTargets.map(\.text), row.translations)
+        XCTAssertEqual(page.selectableTargets.map(\.displayText), ["Velo (Switzerland)", "Fahrrad", "Rad — informal"])
+    }
+
+    func testOverrideDeduplicatesBothDirectionsAndRestorationClearsMembership() async throws {
+        let fixture = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "fixture", withExtension: "sqlite3"))
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        addTeardownBlock { try FileManager.default.removeItem(at: folder) }
+        let personal = PersonalDictionaryStore(databaseURL: folder.appending(path: "personal.sqlite3"))
+        let store = DictionaryStore(databaseURL: fixture, personalStore: personal)
+        let entry = PersonalDictionaryEntry(language: .german, headword: "Haus", translation: "house",
+            showInReverse: true, original: .init(language: .german, headword: "Haus", translation: "home"))
+        try await personal.save(entry)
+        for saved in [true, false] {
+            if !saved { try await personal.delete(id: entry.id) }
+            for (query, expected) in [("Haus", "house"), ("house", "Haus")] {
+                let page = await store.lookup(query)
+                let presentation = LookupPresentation(query: query, results: page.results)
+                let targets = try XCTUnwrap(presentation.exactEntries.first { $0.result.headword == query }).targets
+                XCTAssertEqual(targets.filter { $0.text == expected }.map(\.isPersonal), [saved])
+                XCTAssertEqual(targets.filter(\.isPersonal).map(\.text), saved ? [expected] : [])
+                if query == "Haus" { XCTAssertEqual(targets.contains { $0.text == "home" }, !saved) }
+            }
+        }
+    }
+
     func testRegionalAlternativesKeepOtherSensesAndAvoidDuplicates() {
         XCTAssertEqual(GermanUsage.ordered(["Krankenkassa"]), ["Krankenkasse", "Krankenkassa"])
         XCTAssertEqual(GermanUsage.ordered(["one", "Velo", "Fahrrad", "two"]),

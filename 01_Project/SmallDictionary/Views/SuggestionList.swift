@@ -18,8 +18,8 @@ struct SuggestionList: NSViewRepresentable {
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         guard let document = scroll.documentView else { return }
-        let suggestions = viewModel.suggestions
-        let generation = viewModel.suggestionGeneration
+        let suggestions = viewModel.displayedSuggestions
+        let generation = viewModel.presentation.generation
         let selected = viewModel.selectedSuggestionID
         document.subviews.forEach { $0.removeFromSuperview() }
         document.frame = CGRect(x: 0, y: 0, width: width,
@@ -33,6 +33,7 @@ struct SuggestionList: NSViewRepresentable {
             let button = SuggestionAction(frame: CGRect(x: 16,
                 y: PanelPresentation.suggestionHeadingHeight + CGFloat(index) * PanelPresentation.suggestionRowHeight,
                 width: max(1, width - 32), height: PanelPresentation.suggestionRowHeight))
+            button.isEnabled = generation == viewModel.suggestionGeneration
             button.title = "Look up \(suggestion.headword)"
             button.toolTip = button.title
             button.setAccessibilityLabel(button.title)

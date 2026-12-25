@@ -39,8 +39,15 @@ final class LookupViewModel {
     // MARK: - Published state
 
     /// Current search text, fed live from the search field.
-    var query: String = "" {
-        didSet { if query != oldValue { refreshLookup() } }
+    private var searchText = ""
+    var query: String {
+        get { searchText }
+        set {
+            guard newValue != searchText else { return }
+            history.resetChain()
+            searchText = newValue
+            refreshLookup()
+        }
     }
 
     /// What the results area should show. `.idle` covers both "panel just
@@ -52,15 +59,95 @@ final class LookupViewModel {
     private(set) var results: [LookupResult] = []
 
     private(set) var presentation: LookupPresentation = .empty
-    private(set) var selectedTargetID: LookupPresentation.TargetID?
-    private(set) var suggestions: [SpellingSuggestion] = []
+    private(set) var selectedTargetID: LookupPresentation.TargetID? {
+        // Back queues its anchor after restoring selection. A subsequent
+        // selection before layout takes precedence over that scroll request.
+        didSet { restoration = nil }
+    }
+    // Keep the last accepted page visible while a new query is pending.
+    private(set) var displayedSuggestions: [SpellingSuggestion] = []
+    var suggestions: [SpellingSuggestion] {
+        presentation.generation == suggestionGeneration ? displayedSuggestions : []
+    }
     private(set) var selectedSuggestionID: String?
     private(set) var suggestionGeneration: UInt64 = 0
     private(set) var browsingResults = false
     private var preferredSynonymColumn: Int?
     private var lastTranslation: LookupPresentation.TargetID?
-    private var selectionLookupPending = false
 
+    // MARK: - Session navigation
+
+    private var history = LookupHistory()
+    private var pendingBack: LookupHistory.Page?
+    private(set) var selectedRecent: String?
+    var recents: [String] { history.recents }
+    var canGoBack: Bool { history.backDestination != nil && !history.isNavigating }
+
+    @ObservationIgnored var captureAnchor: ((LookupPresentation) -> LookupHistory.Anchor?)?
+    @ObservationIgnored private var restoration: LookupHistory.Anchor?
+
+    /// Called by the scroll view after laying out a specific version of the page.
+    func takeRestoration(for page: LookupPresentation) -> LookupHistory.Anchor? {
+        guard hasCurrentResults, page.generation == suggestionGeneration, page.mode == mode else { return nil }
+        defer { restoration = nil }
+        return restoration
+    }
+
+    private func moveRecentSelection(down: Bool) {
+        guard query.isEmpty, !recents.isEmpty else { return }
+        if let selectedRecent, let current = recents.firstIndex(of: selectedRecent) {
+            let next = current + (down ? 1 : -1)
+            if recents.indices.contains(next) { self.selectedRecent = recents[next] }
+        } else if down {
+            selectedRecent = recents.first
+        }
+    }
+
+    func clearRecents() {
+        selectedRecent = nil
+        pendingBack = nil
+        restoration = nil
+        history.clear()
+    }
+
+    @discardableResult
+    func goBack() -> Bool {
+        guard canGoBack, let page = history.backDestination else { return false }
+        return navigate(to: page.query, action: .back)
+    }
+
+    @discardableResult
+    func recall(_ spelling: String) -> Bool {
+        guard query.isEmpty, selectedRecent != nil, recents.contains(spelling) else { return false }
+        return navigate(to: spelling, action: .fresh)
+    }
+
+    private func navigate(to spelling: String, action: LookupHistory.Action) -> Bool {
+        guard history.stage(action, query: spelling, generation: suggestionGeneration &+ 1) else { return false }
+        if case .back = action { pendingBack = history.backDestination }
+        searchText = spelling
+        scheduleLookup()
+        return true
+    }
+
+    private func settleNavigation() {
+        guard history.isNavigating else { return }
+        defer { pendingBack = nil }
+        let committed = history.finish(query: query, generation: presentation.generation,
+                                       success: phase == .results && !results.isEmpty)
+        guard committed, let page = pendingBack else { return }
+        presentation.selectMode(page.mode)
+        selectedTargetID = page.selection?.resolve(in: presentation) ?? presentation.selectableTargets.first?.id
+        if mode == page.mode { restoration = page.anchor }
+    }
+
+    private func cancelNavigation(generation: UInt64) {
+        guard generation == suggestionGeneration else { return }
+        pendingBack = nil
+        history.cancel()
+    }
+
+    // MARK: - Feedback and tasks
 
     /// Which item was copied last, for inline "Copied" feedback. Clears itself
     /// after `copyConfirmationInterval`.
@@ -129,8 +216,15 @@ final class LookupViewModel {
 
     // MARK: - Query pipeline
 
+    /// Editor refreshes keep the existing chain but never complete a pending step.
     func refreshLookup() {
-        personalDictionaryWarning = nil
+        cancelNavigation(generation: suggestionGeneration)
+        scheduleLookup()
+    }
+
+    private func scheduleLookup() {
+        selectedRecent = nil
+        restoration = nil
         resumeEditing()
         lastTranslation = nil
 
@@ -140,23 +234,14 @@ final class LookupViewModel {
         searchTask = nil
         wordInfoTask?.cancel()
         wordInfoTask = nil
-        if presentation.showsModeBar { presentation.setWordInfo([]) }
-        selectedTargetID = nil
+        // Keep the displayed page intact during typing. Its generation prevents stale actions.
         clearCopyFeedback()
-        selectionLookupPending = false
         suggestionGeneration &+= 1
-        suggestions = []
         selectedSuggestionID = nil
-        // Suggestion actions belong to their query, never to the debounce interval.
-        // Ordinary results retain the existing display during debounce.
-        if phase == .noMatch {
-            results = []
-            presentation = .empty
-            selectedTargetID = nil
-            phase = .idle
-        }
 
         guard !trimmedQuery.isEmpty else {
+            personalDictionaryWarning = nil
+            displayedSuggestions = []
             results = []
             presentation = .empty
             selectedTargetID = nil
@@ -171,8 +256,10 @@ final class LookupViewModel {
             do {
                 try await self.sleep(self.debounceInterval)
             } catch is CancellationError {
+                self.cancelNavigation(generation: generation)
                 return  // superseded by a newer keystroke — expected, not an error
             } catch {
+                self.cancelNavigation(generation: generation)
                 Self.logger.error("Debounce scheduler failed: \(String(describing: error))")
                 return
             }
@@ -183,57 +270,68 @@ final class LookupViewModel {
             // the apply below are one synchronous main-actor section, so no
             // new keystroke can slip in between them.
             guard !Task.isCancelled else { return }
-            guard !page.isCancelled, self.query == searchedQuery,
-                  self.suggestionGeneration == generation else { return }
-            self.apply(page, query: searchedQuery)
+            guard self.query == searchedQuery, self.suggestionGeneration == generation else { return }
+            guard !page.isCancelled else {
+                self.cancelNavigation(generation: generation)
+                return
+            }
+            self.preparePage(page, query: searchedQuery, generation: generation)
         }
     }
 
-    private func apply(_ page: LookupPage, query: String) {
-        selectionLookupPending = false
-        clearCopyFeedback()
-        personalDictionaryWarning = page.personalDictionaryWarning
-        suggestions = page.state == .noMatch && page.results.isEmpty ? page.suggestions : []
-        selectedSuggestionID = nil
-        results = page.results
-        presentation = LookupPresentation(query: query, results: page.results, generation: suggestionGeneration)
-        selectedTargetID = presentation.selectableTargets.first?.id
-        switch page.state {
-        case .results:
-            phase = .results
-            loadWordInfo()
-        case .noMatch:
-            phase = .noMatch
-        case .databaseUnavailable:
-            phase = .databaseUnavailable
+    private func preparePage(_ page: LookupPage, query: String, generation: UInt64) {
+        let next = LookupPresentation(query: query, results: page.results, generation: generation)
+        let keys = next.exactKeys
+        guard page.state == .results, let wordInfoProvider, !keys.isEmpty else {
+            apply(page, presentation: next)
+            return
         }
-    }
 
-    // MARK: - Supplemental data and modes
-
-    private func loadWordInfo() {
-        guard let wordInfoProvider else { return }
-        let keys = presentation.exactKeys
-        guard !keys.isEmpty else { return }
-        let generation = presentation.generation
+        // First lookup can show translations immediately. When replacing visible results,
+        // publish the new rows and their mode bar together to avoid a second layout pass.
+        let replacingResults = phase == .results
+        if !replacingResults { apply(page, presentation: next, waitingForInfo: true) }
         wordInfoTask = Task { [weak self] in
             guard !Task.isCancelled else { return }
+            let records: [WordInfo]
             do {
-                let records = try await wordInfoProvider.wordInfo(for: keys)
-                guard !Task.isCancelled, let self, self.hasCurrentResults,
-                      self.presentation.generation == generation else { return }
-                self.presentation.setWordInfo(records)
-            } catch is CancellationError {
-                return
+                records = try await wordInfoProvider.wordInfo(for: keys)
             } catch {
-                if !Task.isCancelled { Self.logger.error("Supplemental word information unavailable.") }
+                guard !Task.isCancelled else { return }
+                Self.logger.error("Supplemental word information unavailable.")
+                records = []
+            }
+            guard !Task.isCancelled, let self, self.suggestionGeneration == generation else { return }
+            if replacingResults {
+                var ready = next
+                ready.setWordInfo(records)
+                self.apply(page, presentation: ready)
+            } else {
+                self.presentation.setWordInfo(records)
+                self.settleNavigation()
             }
         }
     }
 
+    private func apply(_ page: LookupPage, presentation next: LookupPresentation, waitingForInfo: Bool = false) {
+        clearCopyFeedback()
+        personalDictionaryWarning = page.personalDictionaryWarning
+        displayedSuggestions = page.state == .noMatch && page.results.isEmpty ? page.suggestions : []
+        selectedSuggestionID = nil
+        results = page.results
+        presentation = next
+        selectedTargetID = presentation.selectableTargets.first?.id
+        switch page.state {
+        case .results: phase = .results
+        case .noMatch: phase = .noMatch
+        case .databaseUnavailable: phase = .databaseUnavailable
+        }
+        if !waitingForInfo || pendingBack?.mode != .synonyms { settleNavigation() }
+    }
+
     // Retained translation rows during debounce are display-only, even for A → B → A.
     private var hasCurrentResults: Bool {
-        phase == .results && presentation.generation == suggestionGeneration
+        phase == .results && !results.isEmpty && !history.isNavigating && presentation.generation == suggestionGeneration
     }
 
     var mode: LookupPresentation.Mode { presentation.mode }
@@ -241,12 +339,13 @@ final class LookupViewModel {
     /// Native controls pass their captured page generation. Keyboard events use the current page.
     @discardableResult
     func selectMode(_ mode: LookupPresentation.Mode, generation: UInt64? = nil) -> Bool {
-        guard hasCurrentResults, presentation.showsModeBar, presentation.isEnabled(mode),
+        guard hasCurrentResults, presentation.canSwitchModes, presentation.isEnabled(mode),
               generation == nil || generation == presentation.generation else { return false }
         guard mode != self.mode else { return true }
         clearCopyFeedback()
         resumeEditing()
         lastTranslation = nil
+        restoration = nil
         presentation.selectMode(mode)
         selectedTargetID = presentation.selectableTargets.first?.id
         return true
@@ -254,7 +353,7 @@ final class LookupViewModel {
 
     @discardableResult
     func cycleMode(backwards: Bool = false) -> Bool {
-        guard presentation.showsModeBar else { return false }
+        guard presentation.canSwitchModes else { return false }
         let enabled = LookupPresentation.Mode.allCases.filter { presentation.isEnabled($0) }
         guard let index = enabled.firstIndex(of: mode) else { return false }
         let step = backwards ? enabled.count - 1 : 1
@@ -270,7 +369,7 @@ final class LookupViewModel {
 
     var footerAction: FooterAction {
         if let suggestion = selectedSuggestion { return .lookUpSuggestion(suggestion.headword) }
-        if !suggestions.isEmpty { return .selectSuggestion }
+        if !displayedSuggestions.isEmpty { return .selectSuggestion }
         if let target = selectedTarget { return .copyAndLookUp(target.text) }
         return .close
     }
@@ -339,6 +438,10 @@ final class LookupViewModel {
     func moveSelectionUp(width: CGFloat = PanelPresentation.panelWidth) { moveSelection(by: -1, width: width) }
 
     private func moveSelection(by offset: Int, width: CGFloat) {
+        if query.isEmpty {
+            moveRecentSelection(down: offset > 0)
+            return
+        }
         if phase == .noMatch, !suggestions.isEmpty {
             let index: Int
             if let current = suggestions.firstIndex(where: { $0.id == selectedSuggestionID }) {
@@ -384,7 +487,8 @@ final class LookupViewModel {
 
     /// The single Return decision consumed by AppDelegate and deterministic tests.
     func confirmAction(command: Bool = false, returnAction: ReturnAction = .lookUp) -> ConfirmationOutcome {
-        if selectionLookupPending { return .lookupStarted }
+        if history.isNavigating { return .lookupStarted }
+        if let selectedRecent { return recall(selectedRecent) ? .lookupStarted : .ignored }
         if let suggestion = selectedSuggestion {
             return activateSuggestion(suggestion.id, generation: suggestionGeneration) ? .lookupStarted : .dismiss
         }
@@ -398,7 +502,7 @@ final class LookupViewModel {
     /// Follows the selected visible word without copying or closing.
     @discardableResult
     func lookUpSelectedWord() -> Bool {
-        guard !selectionLookupPending else { return false }
+        guard !history.isNavigating else { return false }
         if let suggestion = selectedSuggestion {
             return activateSuggestion(suggestion.id, generation: suggestionGeneration)
         }
@@ -406,12 +510,15 @@ final class LookupViewModel {
         guard presentation.query == query, let target = selectedTarget,
               !target.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               target.text != query else { return false }
-        query = target.text
+        let source = LookupHistory.Page(query: query, mode: mode,
+            selection: LookupHistory.Location.capture(target.id, in: presentation),
+            anchor: captureAnchor?(presentation))
+        history.record(query)
+        guard navigate(to: target.text, action: .follow(source)) else { return false }
         results = []
         presentation = .empty
         selectedTargetID = nil
         phase = .idle
-        selectionLookupPending = true
         return true
     }
 
@@ -421,9 +528,7 @@ final class LookupViewModel {
         guard generation == suggestionGeneration, phase == .noMatch,
               let suggestion = suggestions.first(where: { $0.id == id }),
               suggestion.headword != query else { return false }
-        query = suggestion.headword
-        selectionLookupPending = true
-        return true
+        return navigate(to: suggestion.headword, action: .fresh)
     }
 
     @discardableResult
@@ -447,7 +552,7 @@ final class LookupViewModel {
     func copyTranslation(_ index: Int, of result: LookupResult, generation: UInt64) {
         guard generation == presentation.generation else { return }
         guard result.translations.indices.contains(index) else {
-            Self.logger.error("Copy requested for translation \(index) of '\(result.headword)' (\(result.translations.count) translations).")
+            Self.logger.error("Copy requested for an unavailable translation index.")
             return
         }
         guard results.contains(result) else { return }
@@ -463,6 +568,7 @@ final class LookupViewModel {
             Self.logger.error("Could not write to the pasteboard.")
             return false
         }
+        history.record(query)
         lastCopied = target
 
         // A fresh copy supersedes any pending fade-out of the previous one.
@@ -494,11 +600,14 @@ final class LookupViewModel {
     /// All hide routes retain the search in memory. An outstanding current
     /// lookup may still finish; only the transient copy confirmation expires.
     func panelDidHide() {
+        if hasCurrentResults { history.record(query) }
+        selectedRecent = nil
         resumeEditing()
         clearCopyFeedback()
     }
 
     enum EscapeAction: Equatable {
+        case closedRecents
         case clearedQuery
         case dismissPanel
     }
@@ -507,6 +616,10 @@ final class LookupViewModel {
     /// Inspect raw input: whitespace still takes one Escape to clear.
     @discardableResult
     func handleEscape() -> EscapeAction {
+        if selectedRecent != nil {
+            selectedRecent = nil
+            return .closedRecents
+        }
         guard !query.isEmpty else { return .dismissPanel }
         reset()
         return .clearedQuery
@@ -517,23 +630,9 @@ final class LookupViewModel {
     /// Clears query, results, copy feedback and pending work. Used by the
     /// first Escape, never by ordinary hide/show cycles.
     func reset() {
-        // Cancel first so a pending search can never race the clears below.
-        wordInfoTask?.cancel()
-        wordInfoTask = nil
-        searchTask?.cancel()
-        searchTask = nil
-        confirmationTask?.cancel()
-        confirmationTask = nil
-        lastCopied = nil
-        selectedTargetID = nil
-        suggestions = []
-        selectedSuggestionID = nil
-        selectionLookupPending = false
-        suggestionGeneration &+= 1
-        presentation = .empty
-        results = []
-        phase = .idle
-        query = ""  // its didSet re-runs the empty-input branch; idempotent
+        history.resetChain()
+        searchText = ""
+        scheduleLookup()
     }
 
     // MARK: - Phase

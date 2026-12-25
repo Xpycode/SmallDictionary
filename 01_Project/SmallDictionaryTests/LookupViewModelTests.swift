@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import XCTest
 @testable import SmallDictionaryTestSupport
 
@@ -105,7 +106,7 @@ final class LookupViewModelTests: XCTestCase {
         model.query = "haus"
         await model.searchTask?.value
         XCTAssertEqual(model.results.map(\.headword), hausHeadwords)
-        XCTAssertFalse(model.presentation.showsModeBar)
+        XCTAssertFalse(model.presentation.canSwitchModes)
         XCTAssertFalse(model.cycleMode())
         model.moveSelectionDown()
         let selection = try XCTUnwrap(model.selectedTarget)
@@ -113,7 +114,7 @@ final class LookupViewModelTests: XCTestCase {
         await gate.waitForRequests(1)
         gate.releaseAll()
         await model.wordInfoTask?.value
-        XCTAssertTrue(model.presentation.showsModeBar)
+        XCTAssertTrue(model.presentation.canSwitchModes)
         XCTAssertEqual(model.mode, .translations)
         XCTAssertEqual(model.selectedTarget, selection)
         XCTAssertTrue(model.cycleMode())
@@ -130,7 +131,7 @@ final class LookupViewModelTests: XCTestCase {
         XCTAssertEqual(model.mode, .origins)
         XCTAssertEqual(model.handleEscape(), .clearedQuery)
         XCTAssertEqual(model.mode, .translations)
-        XCTAssertFalse(model.presentation.showsModeBar)
+        XCTAssertFalse(model.presentation.canSwitchModes)
         XCTAssertEqual(model.handleEscape(), .dismissPanel)
     }
 
@@ -178,7 +179,7 @@ final class LookupViewModelTests: XCTestCase {
             XCTAssertTrue(model.lookUpSelectedWord())
             XCTAssertEqual(model.query, word)
             XCTAssertEqual(model.mode, .translations)
-            XCTAssertFalse(model.presentation.showsModeBar)
+            XCTAssertFalse(model.presentation.canSwitchModes)
             XCTAssertEqual(model.confirmAction(), .lookupStarted)
             await model.searchTask?.value
             XCTAssertEqual(board.changeCount, count)
@@ -209,7 +210,7 @@ final class LookupViewModelTests: XCTestCase {
         await gate.waitForRequests(2)
         gate.releaseFirst()
         await oldTask.value
-        XCTAssertFalse(model.presentation.showsModeBar)
+        XCTAssertFalse(model.presentation.canSwitchModes)
         gate.releaseAll()
         await model.wordInfoTask?.value
         XCTAssertFalse(model.copyTarget(translation.id))
@@ -221,8 +222,8 @@ final class LookupViewModelTests: XCTestCase {
         let term = try XCTUnwrap(model.selectedTarget)
         model.query = "house"
         model.query = "haus"
-        XCTAssertEqual(model.mode, .translations)
-        XCTAssertFalse(model.presentation.showsModeBar)
+        XCTAssertEqual(model.mode, .synonyms)
+        XCTAssertTrue(model.presentation.canSwitchModes)
         XCTAssertFalse(model.copyTarget(term.id))
         await model.searchTask?.value
         await gate.waitForRequests(1)
@@ -231,6 +232,29 @@ final class LookupViewModelTests: XCTestCase {
         XCTAssertTrue(model.selectMode(.synonyms))
         XCTAssertFalse(model.copyTarget(term.id))
         XCTAssertNil(board.string(forType: .string))
+    }
+
+    func testTypingKeepsPreviousTabBarAndRowsUntilReplacementIsReady() async throws {
+        let gate = ScriptedSleeper()
+        let model = try infoModel(InfoFake(gate: gate))
+        model.query = "haus"
+        await model.searchTask?.value
+        await gate.waitForRequests(1)
+        gate.releaseAll()
+        await model.wordInfoTask?.value
+        let previous = model.presentation
+        XCTAssertTrue(previous.canSwitchModes)
+        model.query = "house"
+        XCTAssertEqual(model.presentation, previous)
+        await model.searchTask?.value
+        await gate.waitForRequests(1)
+        XCTAssertEqual(model.presentation, previous)
+        XCTAssertNil(model.selectedTarget)
+        gate.releaseAll()
+        await model.wordInfoTask?.value
+        XCTAssertEqual(model.presentation.query, "house")
+        XCTAssertFalse(model.presentation.canSwitchModes)
+        XCTAssertNotNil(model.selectedTarget)
     }
 
     func testResetRejectsDelayedWordInfo() async throws {
@@ -253,18 +277,18 @@ final class LookupViewModelTests: XCTestCase {
         model.query = "haus"
         await model.searchTask?.value
         await model.wordInfoTask?.value
-        XCTAssertFalse(model.presentation.showsModeBar)
+        XCTAssertFalse(model.presentation.canSwitchModes)
         XCTAssertEqual(model.selectedTarget?.text, "house")
         let empty = try infoModel(InfoFake())
         empty.query = "house"
         await empty.searchTask?.value
         await empty.wordInfoTask?.value
-        XCTAssertFalse(empty.presentation.showsModeBar)
+        XCTAssertFalse(empty.presentation.canSwitchModes)
         empty.query = "hau"
         await empty.searchTask?.value
         XCTAssertEqual(empty.phase, .results)
         XCTAssertNil(empty.wordInfoTask)
-        XCTAssertFalse(empty.presentation.showsModeBar)
+        XCTAssertFalse(empty.presentation.canSwitchModes)
     }
 
     func testReturnMappingForTranslationsAndSynonyms() async throws {
@@ -339,6 +363,8 @@ final class LookupViewModelTests: XCTestCase {
         XCTAssertEqual(board.string(forType: .string), "untouched")
         await runSearch(on: model, sleeper: sleeper)
         XCTAssertEqual(model.phase, .results)
+        XCTAssertEqual(model.recents, ["Haus"])
+        XCTAssertFalse(model.canGoBack)
         XCTAssertEqual(board.string(forType: .string), "untouched")
     }
 
@@ -349,6 +375,34 @@ final class LookupViewModelTests: XCTestCase {
             SpellingSuggestion(fold: "haus", headword: "Haus", lang: .german),
             SpellingSuggestion(fold: "house", headword: "house", lang: .english)
         ])
+    }
+
+    func testBackspacingFromMissKeepsPageUntilResultsArrive() async throws {
+        let sleeper = ScriptedSleeper()
+        let hit = LookupPage(results: [LookupResult(lang: .german, headword: "übersetzen",
+            translations: ["translate"], maxScore: nil, relImportance: nil)], state: .results)
+        let miss = LookupPage(results: [], state: .noMatch, suggestions: [
+            SpellingSuggestion(fold: "ubersetzen", headword: "übersetzen", lang: .german)
+        ])
+        let model = LookupViewModel(store: try DictionaryStore(databaseURL: fixtureURL),
+            pasteboard: .withUniqueName(), sleep: { try await sleeper.sleepOnce($0) },
+            lookup: { $0 == "übersetzen" ? hit : miss })
+        model.query = "übersetzen"
+        await runSearch(on: model, sleeper: sleeper)
+        model.query = "übersetzend"
+        XCTAssertEqual(model.phase, .results)
+        await runSearch(on: model, sleeper: sleeper)
+        XCTAssertEqual(model.phase, .noMatch)
+        model.query = "übersetzen"
+        XCTAssertEqual(model.phase, .noMatch)
+        XCTAssertEqual(model.presentation.query, "übersetzend")
+        XCTAssertEqual(model.footerAction, .selectSuggestion)
+        XCTAssertTrue(model.suggestions.isEmpty)
+        await runSearch(on: model, sleeper: sleeper)
+        XCTAssertEqual(model.phase, .results)
+        XCTAssertTrue(model.displayedSuggestions.isEmpty)
+        model.query = ""
+        XCTAssertEqual(model.phase, .idle)
     }
 
     func testSuggestionReturnRequiresSelectionThenLooksUpWithoutCopyOrDismiss() async throws {
@@ -372,6 +426,9 @@ final class LookupViewModelTests: XCTestCase {
         model.moveSelectionUp()
         XCTAssertEqual(model.confirmAction(), .lookupStarted)
         XCTAssertEqual(model.query, "Haus")
+        XCTAssertEqual(model.phase, .noMatch)
+        XCTAssertEqual(model.presentation.query, "hauss")
+        XCTAssertEqual(model.displayedSuggestions.map(\.id), page.suggestions.map(\.id))
         XCTAssertTrue(model.suggestions.isEmpty)
         XCTAssertEqual(model.confirmAction(), .lookupStarted, "Repeated Return while activation is pending keeps open")
         XCTAssertEqual(pasteboard.string(forType: .string), "untouched")
@@ -395,6 +452,10 @@ final class LookupViewModelTests: XCTestCase {
         model.moveSelectionUp()
         XCTAssertEqual(model.selectedSuggestion?.headword, "house")
         model.query = "haussx"
+        XCTAssertEqual(model.phase, .noMatch)
+        XCTAssertEqual(model.presentation.generation, oldGeneration)
+        XCTAssertFalse(model.displayedSuggestions.isEmpty)
+        model.moveSelectionDown()
         XCTAssertTrue(model.suggestions.isEmpty)
         XCTAssertNil(model.selectedSuggestionID)
         XCTAssertFalse(model.activateSuggestion("haus", generation: oldGeneration))
@@ -1096,6 +1157,410 @@ final class LookupViewModelTests: XCTestCase {
         XCTAssertEqual(viewModel.lastCopied, CopyTarget(resultID: targets[2].id.resultID, translationIndex: 2))
         viewModel.reset()
         sleeper.releaseAll()
+    }
+
+    // MARK: - Session navigation
+
+    private actor NavigationPages {
+        var answers: [LookupPage]
+        init(_ answers: [LookupPage]) { self.answers = answers }
+        func next() -> LookupPage { answers.isEmpty ? .databaseUnavailable : answers.removeFirst() }
+    }
+
+    private func hit(_ headword: String, _ words: [String]) -> LookupPage {
+        .loaded([LookupResult(lang: .german, headword: headword, translations: words,
+                              maxScore: nil, relImportance: nil)])
+    }
+
+    private func navigationModel(_ answers: [LookupPage], info: (any WordInfoProviding)? = nil) throws -> LookupViewModel {
+        let pages = NavigationPages(answers)
+        return LookupViewModel(store: try DictionaryStore(databaseURL: fixtureURL),
+            wordInfoProvider: info, pasteboard: .withUniqueName(), sleep: { _ in },
+            lookup: { _ in await pages.next() })
+    }
+
+    func testMissRequestRequiresCurrentHealthyPageEvenForRepeatedSpelling() async throws {
+        var warning = LookupPage.noMatch
+        warning.personalDictionaryWarning = "Unavailable"
+        let model = try navigationModel([suggestionPage, .noMatch, warning, .databaseUnavailable, .noMatch])
+        XCTAssertNil(model.currentMiss)
+        model.query = "  Hauss "
+        await model.searchTask?.value
+        let first = try XCTUnwrap(model.currentMiss)
+        XCTAssertEqual(first.spelling, "Hauss")
+        XCTAssertEqual(model.suggestions.count, 2)
+        XCTAssertEqual(model.requestForMiss(first)?.miss, first)
+        model.query = "other"
+        XCTAssertNil(model.currentMiss)
+        model.query = "  Hauss "
+        XCTAssertNil(model.requestForMiss(first))
+        await model.searchTask?.value
+        XCTAssertNil(model.requestForMiss(first))
+        XCTAssertNotNil(model.currentMiss)
+        model.query = "warn"
+        await model.searchTask?.value
+        XCTAssertNil(model.currentMiss)
+        model.query = "broken"
+        XCTAssertNil(model.displayedMiss)
+        await model.searchTask?.value
+        XCTAssertNil(model.currentMiss)
+        model.query = "\u{00AD}"
+        await model.searchTask?.value
+        XCTAssertNil(model.currentMiss)
+    }
+
+    func testMissSaveRefreshesSearchableSideOnlyOnceAndProtectsNewQuery() async throws {
+        for sameSide in [false, true] {
+            let model = try navigationModel([.noMatch, hit("Haus", ["house"])])
+            model.query = sameSide ? "Haus" : "house"
+            await model.searchTask?.value
+            let miss = try XCTUnwrap(model.currentMiss)
+            let entry = PersonalDictionaryEntry(language: .german, headword: "Haus",
+                translation: "house", showInReverse: sameSide)
+            model.refreshAfterMissSave(miss, entry: entry)
+            model.refreshAfterMissSave(miss, entry: entry)
+            await model.searchTask?.value
+            XCTAssertEqual(model.suggestionGeneration, miss.generation + 1)
+            XCTAssertEqual(model.query, "Haus")
+            XCTAssertEqual(model.phase, .results)
+            XCTAssertTrue(model.recents.isEmpty)
+            model.query = "newer"
+            model.refreshAfterMissSave(miss, entry: entry)
+            XCTAssertEqual(model.query, "newer")
+            model.reset()
+        }
+    }
+
+    func testOlderMissSaveRefreshesNewlySearchableReverseWordWithoutSwitching() async throws {
+        let model = try navigationModel([.noMatch, .noMatch, hit("Garten", ["garden"])])
+        model.query = "garden"
+        await model.searchTask?.value
+        let miss = try XCTUnwrap(model.currentMiss)
+        model.query = "Garten"
+        await model.searchTask?.value
+        model.refreshAfterMissSave(miss, entry: .init(language: .english, headword: "garden",
+            translation: "Garten", showInReverse: true))
+        await model.searchTask?.value
+        XCTAssertEqual(model.query, "Garten")
+        XCTAssertEqual(model.phase, .results)
+    }
+
+    func testMissLayoutSharesMeasuredHeightAboveSuggestions() {
+        let wide = MissRowLayout(width: 608, message: "No matches for “Hauss”", showsAdd: true)
+        let narrow = MissRowLayout(width: 400, message: "No matches for “Hauss”", showsAdd: true)
+        XCTAssertFalse(wide.stacked)
+        XCTAssertTrue(narrow.stacked)
+        XCTAssertGreaterThan(narrow.height, wide.height)
+        for count in [0, 2] {
+            func height(_ row: MissRowLayout) -> CGFloat {
+                PanelPresentation.contentHeight(phase: .noMatch, presentation: .empty,
+                    width: 400, suggestionCount: count, missRowHeight: row.height)
+            }
+            XCTAssertEqual(height(narrow) - height(wide), narrow.height - wide.height)
+        }
+    }
+
+    func testBackRequeriesRestoresFreshIdentityAndConsumesMatchingAnchorOnce() async throws {
+        let model = try navigationModel([hit("Haus", ["house", "home"]), hit("home", ["Haus"]),
+                                         hit("home", ["Haus"]), hit("Haus", ["home", "dwelling"])])
+        XCTAssertFalse(model.goBack())
+        model.query = " Haus "
+        await model.searchTask?.value
+        model.moveSelectionDown()
+        let old = model.presentation
+        let location = try XCTUnwrap(LookupHistory.Location.capture(model.selectedTargetID, in: old))
+        let anchor = LookupHistory.Anchor(location: location, offset: 7)
+        model.captureAnchor = { page in
+            XCTAssertEqual(page, old)
+            XCTAssertEqual(model.selectedTarget?.text, "home")
+            return anchor
+        }
+        XCTAssertTrue(model.lookUpSelectedWord())
+        model.captureAnchor = nil
+        XCTAssertFalse(model.canGoBack)
+        XCTAssertEqual(model.recents, ["Haus"])
+        await model.searchTask?.value
+        XCTAssertEqual(model.recents, ["home", "Haus"])
+        model.refreshLookup()
+        await model.searchTask?.value
+        XCTAssertTrue(model.goBack())
+        XCTAssertFalse(model.goBack())
+        XCTAssertEqual(model.confirmAction(returnAction: .copy), .lookupStarted)
+        await model.searchTask?.value
+        XCTAssertEqual(model.query, " Haus ")
+        XCTAssertEqual(model.selectedTarget?.text, "home")
+        XCTAssertEqual(model.selectedTargetID?.translationIndex, 0)
+        XCTAssertNil(model.takeRestoration(for: old))
+        XCTAssertEqual(model.takeRestoration(for: model.presentation), anchor)
+        XCTAssertNil(model.takeRestoration(for: model.presentation))
+        XCTAssertEqual(model.recents, ["Haus", "home"])
+        XCTAssertFalse(model.canGoBack)
+    }
+
+    func testNewSelectionInvalidatesUnconsumedBackAnchor() async throws {
+        let source = hit("Haus", ["house", "home"])
+        let model = try navigationModel([source, hit("house", ["Haus"]), source])
+        model.query = "Haus"
+        await model.searchTask?.value
+        let location = try XCTUnwrap(LookupHistory.Location.capture(model.selectedTargetID, in: model.presentation))
+        model.captureAnchor = { _ in .init(location: location, offset: 9) }
+        XCTAssertTrue(model.lookUpSelectedWord())
+        await model.searchTask?.value
+        XCTAssertTrue(model.goBack())
+        await model.searchTask?.value
+        model.moveSelectionDown()
+        XCTAssertEqual(model.selectedTarget?.text, "home")
+        XCTAssertNil(model.takeRestoration(for: model.presentation))
+    }
+
+    func testFailedBackCanRetryAndDeletedSelectionFallsBackToFirstTarget() async throws {
+        let model = try navigationModel([hit("Haus", ["house", "home"]), hit("home", ["Haus"]),
+                                         .noMatch, .databaseUnavailable, .cancelled, hit("Haus", ["building"])])
+        model.query = "Haus"
+        await model.searchTask?.value
+        model.moveSelectionDown()
+        XCTAssertTrue(model.lookUpSelectedWord())
+        await model.searchTask?.value
+        for _ in 0..<3 {
+            XCTAssertTrue(model.goBack())
+            await model.searchTask?.value
+            XCTAssertTrue(model.canGoBack)
+            XCTAssertEqual(model.recents, ["home", "Haus"])
+        }
+        XCTAssertTrue(model.goBack())
+        await model.searchTask?.value
+        XCTAssertEqual(model.selectedTarget?.text, "building")
+        XCTAssertFalse(model.canGoBack)
+    }
+
+    private actor DelayedInfo: WordInfoProviding {
+        let gate: ScriptedSleeper
+        let missing: Bool
+        var attempted = false
+
+        init(gate: ScriptedSleeper, missing: Bool) {
+            self.gate = gate
+            self.missing = missing
+        }
+
+        func wordInfo(for keys: [WordInfo.Key]) async throws -> [WordInfo] {
+            guard keys.first?.headword == "Haus" else { return [] }
+            if attempted {
+                try await gate.sleepOnce(.zero)
+                if missing { throw CocoaError(.fileReadCorruptFile) }
+            }
+            attempted = true
+            return try await InfoFake().wordInfo(for: keys)
+        }
+    }
+
+    func testDelayedSynonymBackThroughMissWaitsForWordInfoAndFallsBackOnFailure() async throws {
+        for missing in [false, true] {
+            let gate = ScriptedSleeper()
+            let source = hit("Haus", ["house"])
+            let model = try navigationModel([source, hit("outside", ["missing"]), .noMatch, source],
+                                            info: DelayedInfo(gate: gate, missing: missing))
+            model.query = "Haus"
+            await model.searchTask?.value
+            await model.wordInfoTask?.value
+            XCTAssertTrue(model.selectMode(.synonyms))
+            XCTAssertTrue(model.moveHorizontally(left: false))
+            XCTAssertTrue(model.lookUpSelectedWord())
+            await model.searchTask?.value
+            await model.wordInfoTask?.value
+            XCTAssertTrue(model.lookUpSelectedWord())
+            await model.searchTask?.value
+            XCTAssertEqual(model.phase, .noMatch)
+            XCTAssertTrue(model.goBack())
+            await model.searchTask?.value
+            await gate.waitForRequests(1)
+            XCTAssertEqual(model.presentation.query, "Haus")
+            XCTAssertEqual(model.phase, .results)
+            XCTAssertEqual(model.mode, .translations)
+            XCTAssertNil(model.selectedTarget)
+            XCTAssertEqual(model.confirmAction(), .lookupStarted)
+            model.panelDidHide()
+            XCTAssertEqual(model.recents, ["outside", "Haus"])
+            gate.releaseAll()
+            await model.wordInfoTask?.value
+            XCTAssertEqual(model.mode, missing ? .translations : .synonyms)
+            XCTAssertEqual(model.selectedTarget?.text, missing ? "house" : "outside")
+            XCTAssertEqual(model.recents, ["Haus", "outside"])
+            XCTAssertFalse(model.canGoBack)
+        }
+    }
+
+    func testRecentsUseOnlyCurrentActionsAndRecallRegardlessOfReturnPreference() async throws {
+        for preference in ReturnAction.allCases {
+            let model = try navigationModel([hit("H", ["other"]), hit("Haus", ["house"]),
+                                             hit("house", ["Haus"]), hit("Haus", ["house"])])
+            model.moveSelectionDown()
+            XCTAssertNil(model.selectedRecent)
+            model.query = "H"
+            await model.searchTask?.value
+            model.query = "Haus"
+            model.panelDidHide()
+            XCTAssertTrue(model.recents.isEmpty)
+            await model.searchTask?.value
+            XCTAssertTrue(model.confirmSelection())
+            XCTAssertFalse(model.canGoBack)
+            model.query = "house"
+            await model.searchTask?.value
+            model.panelDidHide()
+            XCTAssertEqual(model.query, "house")
+            model.query = ""
+            XCTAssertEqual(model.recents, ["house", "Haus"])
+            model.moveSelectionUp()
+            XCTAssertNil(model.selectedRecent)
+            model.moveSelectionDown()
+            XCTAssertEqual(model.selectedRecent, "house")
+            XCTAssertEqual(model.handleEscape(), .closedRecents)
+            XCTAssertEqual(model.handleEscape(), .dismissPanel)
+            model.moveSelectionDown()
+            model.query = "new"
+            XCTAssertNil(model.selectedRecent)
+            XCTAssertFalse(model.recall("Haus"))
+            model.query = ""
+            model.moveSelectionDown()
+            model.moveSelectionDown()
+            model.moveSelectionUp()
+            XCTAssertEqual(model.selectedRecent, "house")
+            model.moveSelectionDown()
+            XCTAssertEqual(model.confirmAction(returnAction: preference), .lookupStarted)
+            XCTAssertEqual(model.confirmAction(returnAction: preference), .lookupStarted)
+            XCTAssertEqual(model.query, "Haus")
+            await model.searchTask?.value
+            XCTAssertEqual(model.recents, ["Haus", "house"])
+            XCTAssertFalse(model.canGoBack)
+        }
+    }
+
+    func testClearDuringFollowAndTypingThroughSameSpellingInvalidatePendingWrites() async throws {
+        let (model, sleeper) = try makeViewModel()
+        model.query = "haus"
+        await runSearch(on: model, sleeper: sleeper)
+        XCTAssertTrue(model.lookUpSelectedWord())
+        model.clearRecents()
+        await runSearch(on: model, sleeper: sleeper)
+        XCTAssertFalse(model.canGoBack)
+        XCTAssertTrue(model.recents.isEmpty)
+        XCTAssertTrue(model.lookUpSelectedWord())
+        await runSearch(on: model, sleeper: sleeper)
+        XCTAssertTrue(model.canGoBack)
+        XCTAssertTrue(model.goBack())
+        await sleeper.waitForRequests(1)
+        let stale = model.searchTask
+        model.query = "Haus"
+        model.query = "house"
+        await sleeper.waitForRequests(2)
+        sleeper.releaseAll()
+        await stale?.value
+        await model.searchTask?.value
+        XCTAssertFalse(model.canGoBack)
+        XCTAssertEqual(model.recents, ["Haus", "house"])
+        model.clearRecents()
+        XCTAssertTrue(model.recents.isEmpty)
+    }
+
+    func testBackButtonReservesSpaceAndTracksHistoryWithoutTakingFocus() async throws {
+        _ = NSApplication.shared
+        let first = hit("Haus", ["house"])
+        let model = try navigationModel([first, hit("house", ["Haus"]), first])
+        let host = NSHostingView(rootView: BackButton(model: model)
+            .frame(width: BackButton.side, height: BackButton.side))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 24, height: 24),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.contentView = host
+        func findButton(in view: NSView) -> NSButton? {
+            if let button = view as? NSButton { return button }
+            for child in view.subviews {
+                if let button = findButton(in: child) { return button }
+            }
+            return nil
+        }
+        func renderedButton() throws -> NSButton {
+            host.layoutSubtreeIfNeeded()
+            return try XCTUnwrap(findButton(in: host))
+        }
+        let initial = try renderedButton()
+        let frame = initial.frame
+        XCTAssertFalse(initial.isEnabled)
+        XCTAssertFalse(initial.acceptsFirstResponder)
+        XCTAssertGreaterThan(frame.width, 0)
+        model.query = "Haus"
+        await model.searchTask?.value
+        XCTAssertTrue(model.lookUpSelectedWord())
+        await model.searchTask?.value
+        let enabled = try renderedButton()
+        XCTAssertTrue(enabled.isEnabled)
+        XCTAssertEqual(enabled.frame, frame)
+        enabled.performClick(nil)
+        await model.searchTask?.value
+        XCTAssertEqual(model.query, "Haus")
+        XCTAssertFalse(try renderedButton().isEnabled)
+    }
+
+    func testBackShortcutRespectsLayoutAndEditingCommands() throws {
+        XCTAssertTrue(BackShortcut.matches(key: "[", flags: .command, optionKey: nil))
+        XCTAssertTrue(BackShortcut.matches(key: "5", flags: [.command, .option], optionKey: "["))
+        XCTAssertFalse(BackShortcut.matches(key: "5", flags: [.command, .option], optionKey: "∞"))
+        XCTAssertFalse(BackShortcut.matches(key: "5", flags: .option, optionKey: "["))
+        XCTAssertFalse(BackShortcut.matches(key: "[", flags: [.command, .shift], optionKey: nil))
+        for key in ["a", "x", "c", "v", "z", "5", "]"] {
+            XCTAssertFalse(BackShortcut.matches(key: key, flags: .command, optionKey: nil))
+        }
+        let event = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,
+            timestamp: 0, windowNumber: 0, context: nil, characters: "[", charactersIgnoringModifiers: "[",
+            isARepeat: false, keyCode: 33))
+        XCTAssertTrue(BackShortcut.matches(event))
+    }
+
+    func testEmptyEditorDownArrowOpensScrollableRecentsAndClearKeepsFieldAvailable() async throws {
+        _ = NSApplication.shared
+        let words = (0..<10).map { "Word \($0)" }
+        let model = try navigationModel(words.map { hit($0, ["example"]) })
+        for word in words {
+            model.query = word
+            await model.searchTask?.value
+            model.panelDidHide()
+        }
+        model.query = ""
+        let delegate = SearchField.Coordinator(viewModel: model)
+        delegate.onMoveDown = { model.moveSelectionDown() }
+        let field = PanelSearchField()
+        let editor = NSTextView()
+        let down = #selector(NSResponder.moveDown(_:))
+        XCTAssertTrue(delegate.control(field, textView: editor, doCommandBy: down))
+        XCTAssertEqual(model.phase, .idle)
+        XCTAssertEqual(model.selectedRecent, words.last)
+        XCTAssertFalse(delegate.control(field, textView: editor, doCommandBy: #selector(NSResponder.deleteBackward(_:))))
+        XCTAssertFalse(delegate.control(field, textView: editor, doCommandBy: #selector(NSResponder.moveLeft(_:))))
+        XCTAssertEqual(RecentLookups.panelHeight(count: 0), PanelPresentation.searchBarHeight)
+        XCTAssertLessThan(RecentLookups.panelHeight(count: 1), RecentLookups.panelHeight(count: 10))
+        let list = RecentListView(frame: CGRect(x: 0, y: 0, width: 400,
+            height: RecentLookups.panelHeight(count: 10) - PanelPresentation.searchBarHeight - PanelPresentation.dividerHeight))
+        list.update(model: model)
+        list.layoutSubtreeIfNeeded()
+        let scroll = try XCTUnwrap(list.subviews.compactMap { $0 as? NSScrollView }.first)
+        let document = try XCTUnwrap(scroll.documentView)
+        XCTAssertGreaterThan(document.frame.height, scroll.frame.height)
+        let last = try XCTUnwrap(document.subviews.last as? NSButton)
+        XCTAssertFalse(last.acceptsFirstResponder)
+        for _ in 1..<words.count { model.moveSelectionDown() }
+        list.update(model: model)
+        list.layoutSubtreeIfNeeded()
+        XCTAssertEqual(model.selectedRecent, words.first)
+        XCTAssertGreaterThan(scroll.contentView.bounds.minY, 0)
+        XCTAssertGreaterThanOrEqual(scroll.contentView.bounds.maxY, last.frame.maxY)
+        let clear = try XCTUnwrap(list.subviews.compactMap { $0 as? NSButton }.first)
+        XCTAssertFalse(clear.acceptsFirstResponder)
+        clear.performClick(nil)
+        XCTAssertNil(model.selectedRecent)
+        XCTAssertTrue(model.recents.isEmpty)
+        last.performClick(nil)
+        XCTAssertTrue(model.query.isEmpty)
     }
 
     // MARK: - Reset

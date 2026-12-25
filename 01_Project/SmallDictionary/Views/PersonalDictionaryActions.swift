@@ -1,12 +1,64 @@
 import AppKit
 import SwiftUI
 
+enum PersonalDictionaryShortcut {
+    static func matches(_ event: NSEvent) -> Bool {
+        event.keyCode == 48 &&
+            event.modifierFlags.intersection([.command, .option, .control, .shift]) == .control
+    }
+}
+
+struct PersonalMiss: Equatable {
+    let spelling: String
+    let generation: UInt64
+}
+
 struct PersonalEditorRequest {
     let entry: PersonalDictionaryEntry
     let isSaved: Bool
+    let miss: PersonalMiss?
+
+    init(entry: PersonalDictionaryEntry, isSaved: Bool, miss: PersonalMiss? = nil) {
+        self.entry = entry
+        self.isSaved = isSaved
+        self.miss = miss
+    }
 }
 
 extension LookupViewModel {
+    var displayedMiss: PersonalMiss? {
+        guard phase == .noMatch, results.isEmpty, personalDictionaryWarning == nil else { return nil }
+        let spelling = presentation.query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !Fold.fold(spelling).isEmpty else { return nil }
+        return PersonalMiss(spelling: spelling, generation: presentation.generation)
+    }
+
+    var currentMiss: PersonalMiss? {
+        guard presentation.generation == suggestionGeneration, presentation.query == query else { return nil }
+        return displayedMiss
+    }
+
+    func requestForMiss(_ miss: PersonalMiss) -> PersonalEditorRequest? {
+        guard currentMiss == miss else { return nil }
+        let draft = PersonalDictionaryEntry(language: .german, headword: miss.spelling, translation: "", showInReverse: true)
+        return PersonalEditorRequest(entry: draft, isSaved: false, miss: miss)
+    }
+
+    func refreshAfterMissSave(_ miss: PersonalMiss, entry: PersonalDictionaryEntry) {
+        guard currentMiss == miss else {
+            // Control-Tab can leave another lookup active. Never switch its spelling.
+            if currentMiss != nil, trimmedQuery == entry.headword || (entry.showInReverse && trimmedQuery == entry.translation) {
+                refreshLookup()
+            }
+            return
+        }
+        if entry.headword == trimmedQuery {
+            refreshLookup()
+        } else {
+            query = entry.headword
+        }
+    }
+
     private var selectedDictionaryResult: LookupResult? {
         guard mode == .translations, let id = selectedTarget?.id else { return nil }
         return results.first { $0.id == id.resultID }
@@ -17,7 +69,7 @@ extension LookupViewModel {
         let exact = presentation.query == query ? presentation.exactEntries.first?.result : nil
         let headword = result?.headword ?? exact?.headword ?? trimmedQuery
         return PersonalEditorRequest(entry: PersonalDictionaryEntry(
-            language: result?.lang ?? exact?.lang ?? .german, headword: headword, translation: ""
+            language: result?.lang ?? exact?.lang ?? .german, headword: headword, translation: "", showInReverse: true
         ), isSaved: false)
     }
 
@@ -36,40 +88,22 @@ extension LookupViewModel {
     }
 }
 
-/// A pull-down menu keeps the lookup panel usable at its compact width.
 struct PersonalDictionaryActions: NSViewRepresentable {
-    let addTitle: String
-    let canEdit: Bool
-    let onAdd: () -> Void
-    let onEdit: () -> Void
-
-    func makeCoordinator() -> Coordinator { Coordinator(self) }
-
-    func makeNSView(context: Context) -> NSPopUpButton {
-        let button = NSPopUpButton(frame: .zero, pullsDown: true)
-        button.isBordered = false
-        (button.cell as? NSPopUpButtonCell)?.arrowPosition = .noArrow
-        button.toolTip = "Personal Dictionary"
-        button.setAccessibilityLabel("Personal Dictionary")
-        button.addItem(withTitle: "")
-        button.item(at: 0)?.image = NSImage(systemSymbolName: "book.closed", accessibilityDescription: nil)
+    let open: () -> Void
+    func makeCoordinator() -> Coordinator { Coordinator(open) }
+    func makeNSView(context: Context) -> NSButton {
+        let button = NSButton(title: "", target: context.coordinator, action: #selector(Coordinator.clicked))
+        button.image = NSImage(systemSymbolName: "book.closed", accessibilityDescription: "Personal Dictionary")
         button.imagePosition = .imageOnly
-        button.menu?.autoenablesItems = false
-        button.menu?.addItem(withTitle: addTitle, action: #selector(Coordinator.add), keyEquivalent: "n").target = context.coordinator
-        button.menu?.addItem(withTitle: "Edit translation…", action: #selector(Coordinator.edit), keyEquivalent: "e").target = context.coordinator
+        button.isBordered = false
+        button.toolTip = "Personal Dictionary (Control-Tab)"
+        button.setAccessibilityLabel("Personal Dictionary")
         return button
     }
-
-    func updateNSView(_ button: NSPopUpButton, context: Context) {
-        context.coordinator.actions = self
-        button.item(at: 1)?.title = addTitle
-        button.item(at: 2)?.isHidden = !canEdit
-    }
-
+    func updateNSView(_ button: NSButton, context: Context) { context.coordinator.open = open }
     @MainActor final class Coordinator: NSObject {
-        var actions: PersonalDictionaryActions
-        init(_ actions: PersonalDictionaryActions) { self.actions = actions }
-        @objc func add() { actions.onAdd() }
-        @objc func edit() { actions.onEdit() }
+        var open: () -> Void
+        init(_ open: @escaping () -> Void) { self.open = open }
+        @objc func clicked() { open() }
     }
 }

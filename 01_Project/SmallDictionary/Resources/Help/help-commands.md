@@ -3,10 +3,17 @@
 ## Open and close
 
 - **Option-Space** shows or hides the lookup panel by default. Hiding it keeps your search.
-- **Escape** clears the search. If the field is empty, it closes the panel.
+- **Escape** closes Recent searches first if open. Otherwise it clears the search. If the field is empty, it closes the panel.
+- **Control-Tab** switches between lookup and Personal Dictionary. Your search and any unfinished entry are kept.
+- **Command-S** saves the current personal entry.
 - **Command-Comma** opens Settings from the lookup panel.
 - **Command-Shift-Question Mark** opens Help from the lookup panel or Settings.
 - **Command-W** closes Settings.
+
+## Return to a search
+
+- **Command-Left Bracket** goes Back after you follow a result. Use **Command-Option-5** on layouts where Option-5 types a left bracket.
+- With the search field empty, press **Down Arrow** to open **Recent searches**. Use **Up Arrow** or **Down Arrow** to select a search and **Return** to look it up, regardless of your Return key setting.
 
 ## Browse results
 

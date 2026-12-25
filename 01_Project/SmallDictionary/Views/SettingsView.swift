@@ -156,6 +156,7 @@ struct AppKitButton: NSViewRepresentable {
     }
 
     func updateNSView(_ button: NSButton, context: Context) {
+        button.isEnabled = context.environment.isEnabled
         context.coordinator.onClick = onClick
         if button.title != title {
             button.title = title

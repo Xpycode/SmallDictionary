@@ -28,7 +28,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // MARK: - Runtime graph
 
     private let personalStore = PersonalDictionaryStore()
-    private lazy var personalEditor = PersonalDictionaryEditor(store: personalStore)
+    private lazy var personalEditor: PersonalDictionaryEditor = {
+        let editor = PersonalDictionaryEditor(store: personalStore)
+        editor.onChange = { [weak self] in self?.viewModel.refreshLookup() }
+        editor.onMissSaved = { [weak self] miss, entry in
+            self?.viewModel.refreshAfterMissSave(miss, entry: entry)
+        }
+        return editor
+    }()
 
     /// Search state shared by the panel views for this process lifetime.
     private lazy var viewModel = LookupViewModel(
@@ -97,17 +104,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self?.panelController.dismiss()
                 self?.settingsWindowController.show()
             },
-            onPersonalEntry: { [weak self] request in
-                guard let self else { return }
-                self.panelController.dismiss()
-                self.personalEditor.show(entry: request.entry, isSaved: request.isSaved) { [weak self] changed in
-                    guard let self else { return }
-                    if changed { self.viewModel.refreshLookup() }
-                    self.panelController.summon()
-                }
-            },
+            onPersonalEntry: { [weak self] in self?.openPersonalDictionary($0) },
             onHeightChange: { heightRelay.send($0) }
-        ), onHelp: { [weak self] in
+        ), onBack: { [weak self] in self?.viewModel.goBack() ?? false },
+           onPersonalDictionary: { [weak self] in self?.openPersonalDictionary(nil) }, onHelp: { [weak self] in
             self?.panelController.dismiss()
             self?.helpWindowController.show()
         })
@@ -118,6 +118,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         controller.onDismiss = { [weak viewModel] in viewModel?.panelDidHide() }
         return controller
     }()
+
+    private func openPersonalDictionary(_ request: PersonalEditorRequest?) {
+        panelController.dismiss()
+        personalEditor.show(request: request) { [weak self] in self?.panelController.summon() }
+    }
 
     private let hotKeyService = HotKeyService()
 

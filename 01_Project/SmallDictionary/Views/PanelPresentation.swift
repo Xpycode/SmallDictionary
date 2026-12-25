@@ -30,9 +30,36 @@ enum PanelPresentation {
     struct TargetFrame {
         let target: LookupPresentation.Target
         let frame: CGRect
-        let textFrame: CGRect
+        var textFrame: CGRect
         let size: CGFloat
+        var weight: NSFont.Weight = .regular
+        // Noninteractive annotations in document coordinates, read as part of the button.
+        var leadingLabel: Label?
         var tag: Label?
+
+        var accessibleText: String {
+            let word = [leadingLabel?.text, target.displayText].compactMap { $0 }.joined(separator: " ")
+            let source = target.isPersonal ? "Personal translation" : nil
+            return [word, tag?.text, source].compactMap { $0 }.joined(separator: ", ")
+        }
+
+        // Align with the first line even for a long note. Keep the existing 12 pt inset.
+        var bookmarkFrame: CGRect? {
+            guard target.isPersonal else { return nil }
+            return CGRect(x: frame.maxX - 10, y: frame.minY + 14, width: 7, height: 11)
+        }
+
+        @MainActor
+        func attributedText(selected: Bool) -> NSAttributedString {
+            let color = target.id.isHeadword && !selected ? PanelPalette.secondary : PanelPalette.ink
+            let string = NSMutableAttributedString(string: target.displayText,
+                attributes: PanelPresentation.attributes(size: size, weight: weight, color: color))
+            if let range = target.matchRange {
+                string.addAttribute(.foregroundColor, value: PanelPresentation.matchColor(
+                    accent: PanelPalette.accent, ink: PanelPalette.ink, selected: selected), range: range)
+            }
+            return string
+        }
     }
     struct Layout {
         var labels: [Label] = []
@@ -56,23 +83,66 @@ enum PanelPresentation {
         }
     }
 
-    static func attributes(size: CGFloat, bold: Bool = false, color: NSColor = PanelPalette.ink, prose: Bool = false) -> [NSAttributedString.Key: Any] {
+    // Selection already contains the accent. Mix in ink to keep the match legible.
+    static func matchColor(accent: NSColor, ink: NSColor, selected: Bool) -> NSColor {
+        guard selected else { return accent }
+        return accent.usingColorSpace(.sRGB)?.blended(withFraction: 0.25, of: ink) ?? ink
+    }
+
+    static func annotation(_ text: String, origin: CGPoint, maxWidth: CGFloat, size: CGFloat = 11) -> Label {
+        let natural = ceil((text as NSString).size(withAttributes: attributes(size: size)).width)
+        let width = max(1, min(natural, maxWidth))
+        let height = textHeight(text, width: width, size: size)
+        return Label(text: text, frame: CGRect(origin: origin, size: CGSize(width: width, height: height)),
+                     size: size, bold: false)
+    }
+
+    static func attributes(size: CGFloat, weight: NSFont.Weight = .regular, color: NSColor = PanelPalette.ink, prose: Bool = false) -> [NSAttributedString.Key: Any] {
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineBreakMode = prose ? .byWordWrapping : .byCharWrapping
-        return [.font: NSFont.systemFont(ofSize: size, weight: bold ? .semibold : .regular),
+        return [.font: NSFont.systemFont(ofSize: size, weight: weight),
                 .paragraphStyle: paragraph, .foregroundColor: color]
     }
 
-    static func textHeight(_ text: String, width: CGFloat, size: CGFloat, bold: Bool = false, prose: Bool = false) -> CGFloat {
+    static func textHeight(_ text: String, width: CGFloat, size: CGFloat, weight: NSFont.Weight = .regular, prose: Bool = false) -> CGFloat {
         ceil((text as NSString).boundingRect(
             with: NSSize(width: max(1, width), height: .greatestFiniteMagnitude),
             options: [.usesLineFragmentOrigin, .usesFontLeading],
-            attributes: attributes(size: size, bold: bold, prose: prose)
+            attributes: attributes(size: size, weight: weight, prose: prose)
         ).height) + 2
     }
 
     static func direction(_ language: DictionaryLanguage) -> String {
         language == .german ? "German → English" : "English → German"
+    }
+
+    // Fit labels into the existing row without changing its height or wrapping the spelling.
+    private static func addGrammar(_ entry: LookupPresentation.Entry, to item: inout TargetFrame) {
+        guard let part = entry.partOfSpeech else { return }
+        let text = item.target.displayText
+        let bounds = item.textFrame
+        let wordWidth = ceil((text as NSString).size(withAttributes:
+            attributes(size: item.size, weight: item.weight)).width) + 2
+        guard wordWidth < bounds.width, !text.contains(where: { $0.isNewline }) else { return }
+
+        func inline(_ text: String, x: CGFloat, size: CGFloat) -> Label {
+            let height = textHeight(text, width: bounds.width, size: size)
+            return annotation(text, origin: CGPoint(x: x, y: floor(bounds.midY - height / 2)),
+                              maxWidth: bounds.width, size: size)
+        }
+        var start = bounds.minX
+        if let article = entry.article {
+            let label = inline(article, x: start, size: 13)
+            if label.frame.maxX + 5 + wordWidth <= bounds.maxX {
+                item.leadingLabel = label
+                start = label.frame.maxX + 5
+            }
+        }
+        let tag = inline(part, x: start + wordWidth + 6, size: 11)
+        if tag.frame.maxX <= bounds.maxX { item.tag = tag }
+        if item.leadingLabel != nil || item.tag != nil {
+            item.textFrame = CGRect(x: start, y: bounds.minY, width: wordWidth, height: bounds.height)
+        }
     }
 
     static func layout(_ presentation: LookupPresentation, width: CGFloat) -> Layout {
@@ -85,45 +155,57 @@ enum PanelPresentation {
         var y: CGFloat = 20
         func label(_ text: String, x: CGFloat = 24, width: CGFloat? = nil, size: CGFloat, bold: Bool = false) {
             let w = width ?? inner
-            let h = textHeight(text, width: w, size: size, bold: bold)
+            let h = textHeight(text, width: w, size: size, weight: bold ? .semibold : .regular)
             layout.labels.append(Label(text: text, frame: CGRect(x: x, y: y, width: w, height: h), size: size, bold: bold, primary: size == 18))
             y += h
         }
-        func exactHeading(_ entry: LookupPresentation.Entry, width: CGFloat) {
-            let size: CGFloat = 18
-            let h = textHeight(entry.headword.displayText, width: width, size: size, bold: true)
-            let text = CGRect(x: 24, y: y, width: width, height: h)
-            layout.headwords.append(TargetFrame(target: entry.headword,
-                frame: text.insetBy(dx: -8, dy: -4), textFrame: text, size: size))
-            y += h + 4
-        }
-        func target(_ target: LookupPresentation.Target, x: CGFloat, width: CGFloat, size: CGFloat) {
+        // Typing can switch an entry between exact and related results.
+        // Keep both the text and the selectable bounds on the same columns.
+        let leftWidth = max(1, inner * 0.42)
+        let rightX = 24 + leftWidth + 12
+        let rightWidth = max(1, width - 16 - rightX)
+        func target(_ target: LookupPresentation.Target, x: CGFloat, width: CGFloat,
+                    entry: LookupPresentation.Entry? = nil) {
             let textWidth = max(1, width - 24)
-            let text = target.displayText
-            let h = max(size == 21 ? 46 : 34, textHeight(text, width: textWidth, size: size) + 16)
+            let size: CGFloat = target.id.isHeadword ? 16 : 17
+            let weight: NSFont.Weight = target.id.isHeadword ? .medium : .regular
+            let inset: CGFloat = 8
+            let measured = textHeight(target.displayText, width: textWidth, size: size, weight: weight)
+            let h = max(40, measured + 2 * inset)
             let frame = CGRect(x: x, y: y, width: width, height: h)
-            let item = TargetFrame(target: target, frame: frame,
-                textFrame: CGRect(x: x + 12, y: y + 8, width: textWidth, height: h - 16),
-                size: size)
-            if target.id.isHeadword {
+            var item = TargetFrame(target: target, frame: frame,
+                textFrame: CGRect(x: x + 12, y: y + inset, width: textWidth, height: h - 2 * inset),
+                size: size, weight: weight)
+            if let entry {
+                addGrammar(entry, to: &item)
                 layout.headwords.append(item)
             } else {
                 layout.targets.append(item)
             }
             y += h
         }
-        for entry in presentation.exactEntries {
-            label("EXACT MATCH", size: 10, bold: true)
-            y += 5
-            let headingY = y
-            let headingWidth = max(1, inner - 160)
-            exactHeading(entry, width: headingWidth)
-            let headingBottom = y
-            y = headingY + 4
-            label(direction(entry.result.lang), x: 24 + headingWidth + 12, width: 148, size: 12)
-            y = max(y, headingBottom) + 12
-            for item in entry.targets { target(item, x: 16, width: max(1, width - 32), size: 21) }
-            y += 16
+        func row(_ entry: LookupPresentation.Entry, showDirection: Bool) {
+            let top = y
+            target(entry.headword, x: 16, width: leftWidth + 16, entry: entry)
+            if showDirection {
+                label(direction(entry.result.lang), x: 28, width: max(1, leftWidth - 8), size: 11)
+            }
+            let leftBottom = y
+            y = top
+            for item in entry.targets {
+                target(item, x: rightX, width: rightWidth)
+            }
+            y = max(y, leftBottom) + 10
+        }
+        if let first = presentation.exactEntries.first {
+            let language = first.result.lang
+            let mixed = presentation.exactEntries.contains { $0.result.lang != language }
+            label("Exact match", size: 12, bold: true)
+            label(mixed ? "German ↔ English" : direction(language), size: 11)
+            y += 10
+            for entry in presentation.exactEntries {
+                row(entry, showDirection: mixed)
+            }
         }
         if let heading = presentation.relatedHeading {
             if !presentation.exactEntries.isEmpty {
@@ -131,22 +213,11 @@ enum PanelPresentation {
                 y += 16
             }
             label(heading, size: 12, bold: true)
-            if let language = presentation.relatedLanguage { label(direction(language), size: 11) }
+            let language = presentation.relatedLanguage
+            label(language.map(direction) ?? "German ↔ English", size: 11)
             y += 10
-            let leftWidth = max(1, inner * 0.42)
-            let rightX = 24 + leftWidth + 12
-            let rightWidth = max(1, width - 16 - rightX)
             for entry in presentation.relatedEntries {
-                let top = y
-                // Both columns share text metrics, insets and selection bounds.
-                target(entry.headword, x: 16, width: leftWidth + 16, size: 15)
-                if presentation.relatedLanguage == nil {
-                    label(direction(entry.result.lang), x: 28, width: max(1, leftWidth - 8), size: 11)
-                }
-                let leftBottom = y
-                y = top
-                for item in entry.targets { target(item, x: rightX, width: rightWidth, size: 15) }
-                y = max(y, leftBottom) + 10
+                row(entry, showDirection: language == nil)
             }
         }
         layout.height = y + 10
@@ -161,7 +232,7 @@ enum PanelPresentation {
         func label(_ text: String, size: CGFloat, bold: Bool = false, primary: Bool = false,
                    indent: CGFloat = 0, columnWidth: CGFloat? = nil) {
             let w = max(1, columnWidth ?? (inner - indent))
-            let h = textHeight(text, width: w, size: size, bold: bold, prose: true)
+            let h = textHeight(text, width: w, size: size, weight: bold ? .semibold : .regular, prose: true)
             layout.labels.append(Label(text: text, frame: CGRect(x: 24 + indent, y: y, width: w, height: h),
                                        size: size, bold: bold, primary: primary, prose: true))
             y += h
@@ -260,26 +331,26 @@ enum PanelPresentation {
         let h = textHeight(row.target.text, width: w, size: 17)
         let textFrame = CGRect(x: x + 12, y: y + 6, width: w, height: h)
         let tag = row.tag.map { text in
-            let frame = CGRect(x: x + 12, y: textFrame.maxY, width: w, height: textHeight(text, width: w, size: 11))
-            return Label(text: text, frame: frame, size: 11, bold: false)
+            annotation(text, origin: CGPoint(x: x + 12, y: textFrame.maxY), maxWidth: w)
         }
         let frame = CGRect(x: x, y: y, width: width, height: h + (tag?.frame.height ?? 0) + 12)
         return TargetFrame(target: row.target, frame: frame, textFrame: textFrame, size: 17, tag: tag)
     }
 
-    static func contentHeight(phase: LookupViewModel.Phase, presentation: LookupPresentation, width: CGFloat = panelWidth, suggestionCount: Int = 0, footerHeight: CGFloat = PanelPresentation.footerHeight) -> CGFloat {
+    static func contentHeight(phase: LookupViewModel.Phase, presentation: LookupPresentation, width: CGFloat = panelWidth, suggestionCount: Int = 0, footerHeight: CGFloat = PanelPresentation.footerHeight, previousResultsHeight: CGFloat = 0,
+                              missRowHeight: CGFloat = PanelPresentation.noMatchRowHeight) -> CGFloat {
         switch phase {
         case .idle: return searchBarHeight
         case .noMatch:
-            let base = searchBarHeight + dividerHeight + 2 * listVerticalPadding + noMatchRowHeight
-            return min(maxPanelHeight, base + (suggestionCount > 0
-                ? suggestionHeight(count: suggestionCount) + dividerHeight + footerHeight : 0))
+            let base = searchBarHeight + dividerHeight + modeBarHeight + 2 * listVerticalPadding + missRowHeight
+            let needed = base + (suggestionCount > 0
+                ? suggestionHeight(count: suggestionCount) + dividerHeight + footerHeight : 0)
+            return min(maxPanelHeight, max(previousResultsHeight, needed))
         case .databaseUnavailable: return searchBarHeight + dividerHeight + 2 * listVerticalPadding + unavailableHeight
         case .results:
             guard presentation.isEnabled(presentation.mode) else { return searchBarHeight }
-            let bar = presentation.showsModeBar ? modeBarHeight : 0
             let document = layout(presentation, width: width).height
-            return min(maxPanelHeight, searchBarHeight + 2 * dividerHeight + bar + document + footerHeight)
+            return min(maxPanelHeight, searchBarHeight + 2 * dividerHeight + modeBarHeight + document + footerHeight)
         }
     }
 }

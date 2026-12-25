@@ -1,13 +1,50 @@
 import SwiftUI
 
-/// The non-results states of the lookup panel (wave 6 restyle):
-/// `.idle` renders nothing (the panel collapses to the bare search bar,
-/// Spotlight-style); `.noMatch` is a compact "no matches" row; a database
-/// error is a fixed-height message block. In `.results` it renders nothing;
-/// the caller shows the results list instead.
-struct EmptyStateView: View {
+@MainActor
+struct MissRowLayout {
+    static let title = "Add to Personal Dictionary…"
+    static let buttonSize = NSButton(title: title, target: nil, action: nil).fittingSize
+    let stacked: Bool
+    let height: CGFloat
 
+    init(width: CGFloat, message: String, showsAdd: Bool) {
+        let textWidth = ceil((message as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 14)]).width)
+        // Horizontal padding, icon, two gaps, message and native button.
+        stacked = showsAdd && width < 36 + 18 + 20 + textWidth + Self.buttonSize.width
+        height = PanelPresentation.noMatchRowHeight + (stacked ? Self.buttonSize.height + 4 : 0)
+    }
+}
+
+struct EmptyStateView: View {
     let viewModel: LookupViewModel
+    let width: CGFloat
+    let open: ((PersonalEditorRequest?) -> Void)?
+
+    private var message: String {
+        "No matches for “\(viewModel.presentation.query.trimmingCharacters(in: .whitespacesAndNewlines))”"
+    }
+
+    private var showsAdd: Bool {
+        // Keep the accepted row in place, disabled, until the next page arrives.
+        return open != nil && viewModel.displayedMiss != nil
+    }
+
+    var row: MissRowLayout {
+        MissRowLayout(width: width, message: message, showsAdd: showsAdd)
+    }
+
+    @ViewBuilder private var addButton: some View {
+        if showsAdd, let open {
+            let miss = viewModel.currentMiss
+            AppKitButton(title: MissRowLayout.title) {
+                guard let miss, let request = viewModel.requestForMiss(miss) else { return }
+                open(request)
+            }
+            .id(viewModel.presentation.generation)
+            .disabled(miss == nil)
+            .fixedSize()
+        }
+    }
 
     var body: some View {
         content
@@ -21,21 +58,24 @@ struct EmptyStateView: View {
             // Bare bar — the idle state shows nothing below the search row.
             EmptyView()
         case .noMatch:
-            // Compact launcher-style row (LaunchAway "No results" pattern):
-            // fixed 40pt height, quiet placeholder color.
-            HStack(spacing: 10) {
-                Image(systemName: "magnifyingglass")
-                    .font(.system(size: 15, weight: .light))
-                    .foregroundStyle(Color(nsColor: PanelPalette.secondary))
-                Text("No matches for “\(viewModel.trimmedQuery)”")
-                    .font(.system(size: 14))
-                    .foregroundStyle(Color(nsColor: PanelPalette.secondary))
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                Spacer(minLength: 0)
+            let layout = row
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 10) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 15, weight: .light))
+                        .frame(width: 18)
+                    Text(message)
+                        .font(.system(size: 14))
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                    if !layout.stacked { addButton }
+                }
+                .foregroundStyle(Color(nsColor: PanelPalette.secondary))
+                .frame(height: PanelPresentation.noMatchRowHeight)
+                if layout.stacked { addButton.padding(.leading, 28) }
             }
             .padding(.horizontal, 18)
-            .frame(height: PanelPresentation.noMatchRowHeight, alignment: .center)
+            .frame(height: layout.height)
         case .databaseUnavailable:
             VStack(spacing: 6) {
                 Text("Dictionary unavailable")

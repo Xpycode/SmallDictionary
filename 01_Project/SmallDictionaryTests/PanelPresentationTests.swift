@@ -9,6 +9,223 @@ final class PanelPresentationTests: XCTestCase {
         LookupResult(lang: lang, headword: word, translations: translations, maxScore: nil, relImportance: nil)
     }
 
+    func testSharedExactHeadingPreservesEntriesAndMeasuredRows() throws {
+        let german = "German → English"
+        let english = "English → German"
+        let verb = result("übersetzen", ["translate", "ferry"], lang: .german)
+        let noun = result("Übersetzen", [String(repeating: "translation ", count: 10)], lang: .german)
+        let phrase = result("frei übersetzen", ["paraphrase"], lang: .german)
+        let bank = result("Bank", ["bench", "bank"], lang: .german)
+        let cases: [(String, [LookupResult], [String])] = [
+            ("übersetzen", [verb, noun], ["Exact match", german]),
+            ("übersetzen", [phrase, verb, noun], ["Exact match", german, "Related phrases", german]),
+            ("bank", [bank, result("bank", ["Bank"])], ["Exact match", "German ↔ English", german, english]),
+            ("bank", [bank, result("Bankhaus", ["bank"], lang: .german)],
+             ["Exact match", german, "Related matches", german]),
+            ("üb", [verb, noun], ["Matches", german])
+        ]
+        for width in [PanelPresentation.panelWidth, 400] {
+            XCTAssertTrue(PanelPresentation.layout(.empty, width: width).labels.isEmpty)
+            let prefix = PanelPresentation.layout(LookupPresentation(query: "üb", results: [verb]), width: width)
+            let first = try XCTUnwrap(prefix.targets.first)
+            let left = try XCTUnwrap(prefix.headwords.first)
+            for (query, results, labels) in cases {
+                let page = LookupPresentation(query: query, results: results, generation: 42)
+                let layout = PanelPresentation.layout(page, width: width)
+                XCTAssertEqual(layout.labels.map(\.text), labels)
+                XCTAssertEqual(layout.headwords.map(\.target.id), page.headwords.map(\.id))
+                XCTAssertEqual(layout.targets.map(\.target.id), page.selectableTargets.map(\.id))
+                XCTAssertEqual(layout.headwords.first?.frame.minY, left.frame.minY)
+                XCTAssertEqual(layout.targets.first?.frame.minY, first.frame.minY)
+                for word in layout.headwords {
+                    XCTAssertEqual(word.size, 16)
+                    XCTAssertEqual(word.weight, .medium)
+                    XCTAssertEqual(word.frame.minX, left.frame.minX)
+                    XCTAssertGreaterThanOrEqual(word.frame.height, 40)
+                }
+                for item in layout.targets {
+                    XCTAssertEqual(item.size, 17)
+                    XCTAssertEqual(item.weight, .regular)
+                    XCTAssertEqual(item.frame.minX, first.frame.minX)
+                    XCTAssertGreaterThanOrEqual(item.frame.height, 40)
+                    if item.target.text.count > 100 { XCTAssertGreaterThan(item.frame.height, 40) }
+                }
+            }
+        }
+    }
+
+    private func render(_ button: NSButton) throws -> CGContext {
+        let width = Int(button.bounds.width * 2), height = Int(button.bounds.height * 2)
+        let bitmap = try XCTUnwrap(CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
+            bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        bitmap.translateBy(x: 0, y: CGFloat(height))
+        bitmap.scaleBy(x: 2, y: -2)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: bitmap, flipped: true)
+        button.draw(button.bounds)
+        NSGraphicsContext.restoreGraphicsState()
+        return bitmap
+    }
+
+    func testTintOnSingleLineAndWrappedOriginalsPreservesGeometry() throws {
+        for width in [PanelPresentation.panelWidth, 400] {
+            for word in ["Velo", "Velo " + String(repeating: "Fahrrad ", count: 10)] {
+                let rows = [result(word, ["Velo"], lang: .german)]
+                let page = LookupPresentation(query: "vel", results: rows)
+                let plain = LookupPresentation(query: "none", results: rows)
+                let layout = PanelPresentation.layout(page, width: width)
+                let reference = PanelPresentation.layout(plain, width: width)
+                let item = try XCTUnwrap(layout.headwords.first)
+                XCTAssertEqual(item.frame, reference.headwords.first?.frame)
+                XCTAssertEqual(item.textFrame, reference.headwords.first?.textFrame)
+                XCTAssertEqual(layout.height, reference.height)
+                XCTAssertEqual(item.frame.height > 40, word.count > 4)
+                for selected in [true, false] {
+                    let text = item.attributedText(selected: selected)
+                    XCTAssertEqual(text.string, word == "Velo" ? "Velo (Switzerland)" : word)
+                    var range = NSRange()
+                    let tint = try XCTUnwrap(text.attribute(.foregroundColor, at: 0, effectiveRange: &range) as? NSColor)
+                    XCTAssertEqual(range, NSRange(location: 0, length: 3))
+                    XCTAssertEqual(tint, PanelPresentation.matchColor(accent: PanelPalette.accent, ink: PanelPalette.ink, selected: selected))
+                    XCTAssertEqual(text.attribute(.font, at: 0, effectiveRange: nil) as? NSFont,
+                                   NSFont.systemFont(ofSize: 16, weight: .medium))
+                    let scroll = ResultScrollView.make()
+                    func pixels(_ source: LookupPresentation) throws -> Data {
+                        scroll.render(source, selected: selected ? item.target.id : nil, width: width) { _ in }
+                        let button = try XCTUnwrap(scroll.documentView?.subviews.compactMap { $0 as? NSButton }.first)
+                        let bitmap = try render(button)
+                        return Data(bytes: try XCTUnwrap(bitmap.data), count: bitmap.height * bitmap.bytesPerRow)
+                    }
+                    XCTAssertNotEqual(try pixels(page), try pixels(plain))
+                }
+            }
+        }
+    }
+
+    func testBookmarkStaysInInsetForSingleLineAndWrappedTranslations() throws {
+        for width in [PanelPresentation.panelWidth, 400] {
+            for word in ["Velo", String(repeating: "Fahrrad ", count: 10)] {
+                var row = result("bike", [word, "Rad"])
+                let restored = LookupPresentation(query: "bike", results: [row])
+                row.personalEntries[word] = PersonalDictionaryEntry(language: .english, headword: "bike", translation: word)
+                let saved = LookupPresentation(query: "bike", results: [row])
+                let layout = PanelPresentation.layout(saved, width: width)
+                let plain = PanelPresentation.layout(restored, width: width)
+                XCTAssertEqual(layout.height, plain.height)
+                XCTAssertEqual(layout.targets.map(\.frame), plain.targets.map(\.frame))
+                XCTAssertEqual(layout.targets.map(\.textFrame), plain.targets.map(\.textFrame))
+                XCTAssertNil(layout.headwords.first?.bookmarkFrame)
+                XCTAssertNil(layout.targets.last?.bookmarkFrame)
+                XCTAssertNil(plain.targets.first?.bookmarkFrame)
+                let item = try XCTUnwrap(layout.targets.first)
+                let mark = try XCTUnwrap(item.bookmarkFrame)
+                XCTAssertTrue(item.frame.contains(mark))
+                XCTAssertGreaterThan(mark.minX, item.textFrame.maxX)
+                XCTAssertEqual(item.frame.height > 40, word.count > 4)
+                XCTAssertEqual(item.target.text, word)
+                for selected in [true, false] {
+                    let scroll = ResultScrollView.make()
+                    for page in [saved, restored] {
+                        scroll.render(page, selected: selected ? item.target.id : nil, width: width) { _ in }
+                        let button = try XCTUnwrap(scroll.documentView?.subviews.compactMap { $0 as? NSButton }
+                            .dropFirst().first)
+                        let marked = page == saved
+                        let suffix = marked ? ", Personal translation" : ""
+                        XCTAssertEqual(button.accessibilityLabel(), "Select " + item.target.displayText + suffix)
+                        let bitmap = try render(button)
+                        let bytes = try XCTUnwrap(bitmap.data).assumingMemoryBound(to: UInt8.self)
+                        // Sample inside the bookmark, away from the notch and translucent selection.
+                        let x = Int((mark.midX - item.frame.minX) * 2)
+                        // render(_:) already flips the context into top-down bitmap rows.
+                        let y = Int((mark.midY - item.frame.minY) * 2)
+                        XCTAssertEqual(bytes[y * bitmap.bytesPerRow + x * 4 + 3] > 180, marked)
+                    }
+                }
+            }
+        }
+    }
+
+    func testGrammarFollowsCaseSensitiveEntriesAcrossExactAndPrefixMatches() throws {
+        var verb = result("übersetzen", ["translate"], lang: .german)
+        var noun = result("Übersetzen", ["translation"], lang: .german)
+        verb.grammar = .init(partOfSpeech: .verb, article: nil)
+        noun.grammar = .init(partOfSpeech: .noun, article: .das)
+        var previous: [CGRect]?
+        for query in ["übersetzen", "über"] {
+            let page = LookupPresentation(query: query, results: [verb, noun])
+            let layout = PanelPresentation.layout(page, width: PanelPresentation.panelWidth)
+            XCTAssertEqual(layout.headwords.map(\.accessibleText), ["übersetzen, verb", "das Übersetzen, noun"])
+            XCTAssertEqual(layout.headwords.map(\.target.text), ["übersetzen", "Übersetzen"])
+            XCTAssertEqual(layout.targets.map(\.accessibleText), ["translate", "translation"])
+            let frames = layout.headwords.map(\.textFrame)
+            if let previous { XCTAssertEqual(previous, frames) }
+            previous = frames
+            let item = try XCTUnwrap(layout.headwords.last)
+            let article = try XCTUnwrap(item.leadingLabel)
+            let tag = try XCTUnwrap(item.tag)
+            XCTAssertTrue(item.frame.contains(article.frame))
+            XCTAssertTrue(item.frame.contains(tag.frame))
+            XCTAssertLessThan(article.frame.maxX, item.textFrame.minX)
+            XCTAssertLessThan(item.textFrame.maxX, tag.frame.minX)
+            XCTAssertEqual(item.frame.height, 40)
+            for selected in [true, false] {
+                XCTAssertEqual(item.attributedText(selected: selected).string, "Übersetzen")
+                let scroll = ResultScrollView.make()
+                scroll.render(page, selected: selected ? item.target.id : nil, width: PanelPresentation.panelWidth) { _ in }
+                let button = try XCTUnwrap(scroll.documentView?.subviews.compactMap { $0 as? NSButton }.dropFirst().first)
+                XCTAssertEqual(button.accessibilityLabel(), "Select original das Übersetzen, noun")
+                let bitmap = try render(button)
+                let bytes = try XCTUnwrap(bitmap.data).assumingMemoryBound(to: UInt8.self)
+                for label in [article, tag] {
+                    let rect = label.frame.offsetBy(dx: -item.frame.minX, dy: -item.frame.minY)
+                    let hasInk = (Int(rect.minY * 2)..<Int(rect.maxY * 2)).contains { y in
+                        (Int(rect.minX * 2)..<Int(rect.maxX * 2)).contains { x in
+                            bytes[y * bitmap.bytesPerRow + x * 4 + 3] > 100
+                        }
+                    }
+                    XCTAssertTrue(hasInk)
+                }
+            }
+        }
+    }
+
+    func testGrammarKeepsAmbiguousArticleAbsentAndYieldsToSpelling() throws {
+        var band = result("Band", ["volume"], lang: .german)
+        band.grammar = .init(partOfSpeech: .noun, article: nil)
+        let page = LookupPresentation(query: "Band", results: [band])
+        XCTAssertEqual(PanelPresentation.layout(page, width: 400).headwords.first?.accessibleText, "Band, noun")
+        var long = result("Bundesverfassungsgericht", ["court"], lang: .german)
+        let plain = LookupPresentation(query: "Bund", results: [long])
+        long.grammar = .init(partOfSpeech: .noun, article: .das)
+        let annotated = LookupPresentation(query: "Bund", results: [long])
+        let item = try XCTUnwrap(PanelPresentation.layout(annotated, width: 400).headwords.first)
+        let original = try XCTUnwrap(PanelPresentation.layout(plain, width: 400).headwords.first)
+        XCTAssertNil(item.leadingLabel)
+        XCTAssertNil(item.tag)
+        XCTAssertEqual(item.textFrame, original.textFrame)
+        XCTAssertEqual(item.frame, original.frame)
+    }
+
+    func testVisibleInkIsCenteredInSelectedTranslation() throws {
+        for word in ["Main", "hauptsächlich"] {
+            let page = LookupPresentation(query: "main", results: [result("main", [word])])
+            let scroll = ResultScrollView.make()
+            let id = try XCTUnwrap(page.selectableTargets.first?.id)
+            scroll.render(page, selected: id, width: 400) { _ in }
+            let button = try XCTUnwrap(scroll.documentView?.subviews.compactMap { $0 as? NSButton }.first { $0.state == .on })
+            let bitmap = try render(button)
+            let width = bitmap.width, height = bitmap.height
+            let bytes = try XCTUnwrap(bitmap.data).assumingMemoryBound(to: UInt8.self)
+            // Ink is opaque; the selection fill has 19 percent opacity.
+            let rows = (0..<height).filter { row in
+                (0..<width).contains { x in bytes[(row * width + x) * 4 + 3] > 180 }
+            }
+            let top = try XCTUnwrap(rows.first), bottom = try XCTUnwrap(rows.last)
+            XCTAssertEqual(Double(top), Double(height - 1 - bottom), accuracy: 2, word)
+        }
+    }
+
     func testThemeContrastInBothAppearances() throws {
         func luminance(_ color: NSColor) -> CGFloat {
             func linear(_ value: CGFloat) -> CGFloat {
@@ -27,7 +244,8 @@ final class PanelPresentationTests: XCTestCase {
                           let selected = paper.blended(withFraction: selection.alphaComponent,
                                                        of: selection.withAlphaComponent(1))?.usingColorSpace(.sRGB)
                     else { return XCTFail("Unresolved selection") }
-                    for (text, surface) in [(colors.ink, paper), (colors.secondary, paper),
+                    let selectedMatch = PanelPresentation.matchColor(accent: colors.accent, ink: colors.ink, selected: true)
+                    for (text, surface) in [(selectedMatch, selected), (colors.ink, paper), (colors.secondary, paper),
                                             (colors.accent, paper), (colors.ink, selected)] {
                         guard let ink = text.usingColorSpace(.sRGB) else { return XCTFail("Unresolved ink") }
                         let a = luminance(ink), b = luminance(surface)
@@ -61,8 +279,21 @@ final class PanelPresentationTests: XCTestCase {
         XCTAssertEqual(PanelPresentation.panelWidth, 608)
         XCTAssertEqual(PanelPresentation.contentHeight(phase: .idle, presentation: .empty), 68)
         XCTAssertEqual(PanelPresentation.contentHeight(phase: .results, presentation: .empty), 68)
-        XCTAssertEqual(PanelPresentation.contentHeight(phase: .noMatch, presentation: .empty), 121)
+        XCTAssertEqual(PanelPresentation.contentHeight(phase: .noMatch, presentation: .empty), 121 + PanelPresentation.modeBarHeight)
         XCTAssertEqual(PanelPresentation.contentHeight(phase: .databaseUnavailable, presentation: .empty), 177)
+    }
+
+    func testMissKeepsPreviousResultsHeightUntilCleared() {
+        let page = LookupPresentation(query: "übersetzen", results: [
+            result("übersetzen", ["translate", "ferry", "cross", "carry over"], lang: .german)
+        ])
+        let height = PanelPresentation.contentHeight(phase: .results, presentation: page)
+        for count in 0...1 {
+            XCTAssertEqual(PanelPresentation.contentHeight(phase: .noMatch, presentation: .empty,
+                suggestionCount: count, previousResultsHeight: height), height)
+        }
+        XCTAssertEqual(PanelPresentation.contentHeight(phase: .idle, presentation: .empty,
+            previousResultsHeight: height), PanelPresentation.searchBarHeight)
     }
 
     func testSuggestionsAddOnlyTheirRowsAndFooterToNoMatch() {
@@ -73,11 +304,46 @@ final class PanelPresentationTests: XCTestCase {
             XCTAssertEqual(height, base + PanelPresentation.suggestionHeight(count: count)
                 + PanelPresentation.dividerHeight + PanelPresentation.footerHeight)
             XCTAssertLessThan(height, PanelPresentation.maxPanelHeight)
+            XCTAssertEqual(PanelPresentation.contentHeight(phase: .noMatch, presentation: .empty,
+                width: 240, suggestionCount: count, missRowHeight: 76), height + 36)
         }
         XCTAssertEqual(PanelPresentation.contentHeight(phase: .idle, presentation: .empty, suggestionCount: 3), 68)
     }
 
-    func testEveryTranslationHasNonoverlappingFullWidthMeasuredAnchor() {
+    func testTranslationColumnsStayFixedWhileTypingAndDeleting() throws {
+        let prefix = result("Übersetzung", ["translation", "transmission"], lang: .german)
+        let verb = result("übersetzen", ["translate"], lang: .german)
+        let exact = result("über", ["above", "over"], lang: .german)
+        for width in [PanelPresentation.panelWidth, 340] {
+            let reference = PanelPresentation.layout(
+                LookupPresentation(query: "übers", results: [prefix, verb]), width: width)
+            let column = try XCTUnwrap(reference.targets.first)
+            let source = try XCTUnwrap(reference.headwords.first)
+            for query in ["über", "übers", "übersetzen", "übers", "über"] {
+                let results = query == "über" ? [exact, prefix] : query == "übers" ? [prefix, verb] : [verb]
+                let layout = PanelPresentation.layout(LookupPresentation(query: query, results: results), width: width)
+                XCTAssertEqual(layout.headwords.count, results.count)
+                XCTAssertEqual(layout.labels.first?.text, query == "übers" ? "Matches" : "Exact match")
+                XCTAssertEqual(layout.targets.first?.frame, column.frame, query)
+                XCTAssertEqual(layout.targets.first?.textFrame, column.textFrame, query)
+                XCTAssertEqual(layout.targets.first?.frame.minY, layout.headwords.first?.frame.minY)
+                for word in layout.headwords {
+                    XCTAssertEqual(word.size, 16)
+                    XCTAssertEqual(word.weight, .medium)
+                    XCTAssertEqual(word.textFrame.minX, source.textFrame.minX)
+                }
+                for item in layout.targets {
+                    XCTAssertEqual(item.size, 17)
+                    XCTAssertEqual(item.weight, .regular)
+                    XCTAssertEqual(item.frame.minX, column.frame.minX, query)
+                    XCTAssertEqual(item.textFrame.minX, column.textFrame.minX, query)
+                    XCTAssertEqual(item.frame.maxX, column.frame.maxX, query)
+                }
+            }
+        }
+    }
+
+    func testEveryTranslationHasNonoverlappingMeasuredAnchor() {
         let page = LookupPresentation(query: "maintenance", results: [
             result("maintenance", ["Instandhaltung", "Wartung", "Unterhalt"]),
             result("maintenance costs", ["Wartungskosten", "Unterhaltskosten"])
@@ -96,8 +362,7 @@ final class PanelPresentationTests: XCTestCase {
             XCTAssertLessThanOrEqual(item.frame.maxY, layout.height)
             if index > 0 { XCTAssertGreaterThanOrEqual(item.frame.minY, layout.targets[index - 1].frame.maxY) }
         }
-        XCTAssertEqual(layout.targets.first?.size, 21)
-        XCTAssertEqual(layout.targets.last?.size, 15)
+        XCTAssertTrue(layout.targets.allSatisfy { $0.size == 17 })
     }
 
     func testLongTranslationsAndHeadwordsGrowWithoutLineLimit() throws {
@@ -123,12 +388,20 @@ final class PanelPresentationTests: XCTestCase {
             let layout = PanelPresentation.layout(page, width: width)
             for word in layout.headwords {
                 let first = try XCTUnwrap(layout.targets.first { $0.target.id.resultID == word.target.id.resultID })
-                XCTAssertEqual(word.size, first.size)
+                XCTAssertEqual(word.size, 16)
+                XCTAssertEqual(first.size, 17)
                 XCTAssertEqual(word.frame.minY, first.frame.minY)
                 XCTAssertEqual(word.textFrame.minY, first.textFrame.minY)
                 XCTAssertLessThan(word.frame.maxX, first.frame.minX)
                 if width == PanelPresentation.panelWidth {
-                    XCTAssertEqual(word.frame.height, first.frame.height)
+                    XCTAssertEqual(first.frame.height, 40)
+                    if word.target.text == "health maintenance organization" {
+                        // The medium-weight headword wraps while its translation fits.
+                        XCTAssertGreaterThan(word.frame.height, first.frame.height)
+                        XCTAssertLessThanOrEqual(word.frame.maxY, layout.headwords[2].frame.minY)
+                    } else {
+                        XCTAssertEqual(word.frame.height, first.frame.height)
+                    }
                 }
             }
         }
@@ -141,7 +414,7 @@ final class PanelPresentationTests: XCTestCase {
         let layout = PanelPresentation.layout(page, width: PanelPresentation.panelWidth)
         XCTAssertEqual(layout.targets[0].frame.minX, layout.targets[1].frame.minX)
         XCTAssertTrue(layout.labels.contains { $0.text == "Matches" })
-        XCTAssertFalse(layout.labels.contains { $0.text == "EXACT MATCH" })
+        XCTAssertFalse(layout.labels.contains { $0.text == "Exact match" })
         XCTAssertTrue(layout.labels.contains { $0.text == "English → German" })
         XCTAssertTrue(layout.labels.contains { $0.text == "German → English" })
     }
@@ -152,7 +425,7 @@ final class PanelPresentationTests: XCTestCase {
         XCTAssertEqual(layout.targets.count, 1)
         XCTAssertTrue(layout.targets[0].target.isHeadwordFallback)
         XCTAssertEqual(PanelPresentation.contentHeight(phase: .results, presentation: page),
-                       68 + 1 + layout.height + 1 + PanelPresentation.footerHeight)
+                       68 + 1 + PanelPresentation.modeBarHeight + layout.height + 1 + PanelPresentation.footerHeight)
     }
 
     func testManyTargetsCapPanelButRemainInScrollableDocument() {
@@ -191,6 +464,22 @@ final class PanelPresentationTests: XCTestCase {
         return page
     }
 
+    func testFirstTranslationStaysAtSameHeightAcrossMixedPartialAndExactMatches() throws {
+        let noun = result("Übersetzung", ["translation"], lang: .german)
+        let pages = [
+            LookupPresentation(query: "üb", results: [noun, result("uber", ["über"])]),
+            LookupPresentation(query: "über", results: [result("über", ["above"], lang: .german)]),
+            LookupPresentation(query: "übers", results: [noun])
+        ]
+        for width in [PanelPresentation.panelWidth, 340] {
+            let tops = try pages.map { page in
+                try XCTUnwrap(PanelPresentation.layout(page, width: width).targets.first).frame.minY
+            }
+            XCTAssertEqual(tops[0], tops[1])
+            XCTAssertEqual(tops[1], tops[2])
+        }
+    }
+
     func testModeBarCountedOnceAndTargetlessOriginsKeepFooter() {
         var page = LookupPresentation(query: "Bank", results: [result("Bank", ["bench"], lang: .german)])
         let before = PanelPresentation.contentHeight(phase: .results, presentation: page)
@@ -198,7 +487,7 @@ final class PanelPresentationTests: XCTestCase {
             .init(id: 1, text: "Unknown.", sourceTitle: "Bank")
         ])])
         XCTAssertEqual(PanelPresentation.contentHeight(phase: .results, presentation: page),
-                       before + PanelPresentation.modeBarHeight)
+                       before)
         page.selectMode(.origins)
         let layout = PanelPresentation.layout(page, width: PanelPresentation.panelWidth)
         XCTAssertTrue(layout.targets.isEmpty)

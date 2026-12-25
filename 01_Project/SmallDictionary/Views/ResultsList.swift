@@ -1,3 +1,4 @@
+import CoreText
 import SwiftUI
 import AppKit
 
@@ -12,9 +13,7 @@ struct ResultsList: NSViewRepresentable {
     }
 
     func updateNSView(_ scroll: ResultScrollView, context: Context) {
-        scroll.render(viewModel.presentation, selected: viewModel.selectedTargetID, width: width) { id in
-            viewModel.selectTarget(id)
-        }
+        scroll.render(viewModel, width: width)
     }
 }
 
@@ -34,11 +33,36 @@ final class ResultScrollView: NSScrollView {
     var page: LookupPresentation = .empty
     var layoutWidth: CGFloat = 0
     var pendingReveal: CGRect?
+    private var rows: [PanelPresentation.TargetFrame] = []
+    private weak var restorationSource: LookupViewModel?
+
+    func render(_ model: LookupViewModel, width: CGFloat) {
+        model.captureAnchor = { [weak self] page in self?.anchor(for: page) }
+        render(model.presentation, selected: model.selectedTargetID, width: width) { id in
+            model.selectTarget(id)
+        }
+        restorationSource = model
+        needsLayout = true
+    }
+
+    private func anchor(for source: LookupPresentation) -> LookupHistory.Anchor? {
+        // A heading or gap at the top produces a negative offset to the next row.
+        let top = contentView.bounds.minY
+        guard source.generation == page.generation, source.mode == page.mode,
+              let row = rows.first(where: { $0.frame.maxY > top }),
+              let location = LookupHistory.Location.capture(row.target.id, in: source) else { return nil }
+        return .init(location: location, offset: top - row.frame.minY)
+    }
 
     func render(_ presentation: LookupPresentation, selected: LookupPresentation.TargetID?,
                 width: CGFloat, onSelect: @escaping (LookupPresentation.TargetID) -> Void) {
         let geometry = PanelPresentation.layout(presentation, width: width)
         guard let document = documentView as? ResultDocument else { return }
+        // Resizing the document can trigger layout before the new rows are ready.
+        restorationSource = nil
+        // Include originals that extend below their translations. Prefer the
+        // translation when both columns start on the same line.
+        rows = (geometry.targets + geometry.headwords).sorted { $0.frame.minY < $1.frame.minY }
         let pageChanged = page.generation != presentation.generation || page.mode != presentation.mode
         let shouldReveal = selection != selected || pageChanged || layoutWidth != width
         selection = selected
@@ -66,16 +90,10 @@ final class ResultScrollView: NSScrollView {
         let actions = geometry.headwords + geometry.targets
         for item in actions {
             let active = item.target.id == selected
-            let select = ResultAction(frame: item.frame)
-            select.selected = active
-            select.textFrame = item.textFrame.offsetBy(dx: -item.frame.minX, dy: -item.frame.minY)
-            select.tagLabel = item.tag
-            select.text = item.target.displayText
-            select.size = item.size
-            select.isHeadword = item.target.id.isHeadword
+            let select = ResultAction(item: item, selected: active, isTranslationRow: presentation.mode == .translations)
             select.state = active ? .on : .off
-            let description = select.text + (item.tag.map { ", " + $0.text } ?? "")
-            select.title = select.isHeadword ? "Select original \(description)" : "Select \(description)"
+            let description = item.accessibleText
+            select.title = item.target.id.isHeadword ? "Select original \(description)" : "Select \(description)"
             select.setAccessibilityLabel(select.title)
             select.setAccessibilityValue(active ? "Selected" : "Not selected")
             select.toolTip = description
@@ -97,7 +115,23 @@ final class ResultScrollView: NSScrollView {
 
     override func layout() {
         super.layout()
-        if let rect = pendingReveal, let documentView {
+        guard contentView.bounds.height > 0, let documentView else { return }
+        if let source = restorationSource {
+            restorationSource = nil
+            if let anchor = source.takeRestoration(for: page),
+               let id = anchor.location.resolve(in: page),
+               let row = rows.first(where: { $0.target.id == id }) {
+                pendingReveal = nil
+                let bottom = documentView.bounds.height - contentView.bounds.height
+                // A wider panel can unwrap the saved line completely.
+                let offset = anchor.offset < row.frame.height ? anchor.offset : 0
+                let y = max(0, min(row.frame.minY + offset, bottom))
+                contentView.scroll(to: CGPoint(x: 0, y: y))
+                reflectScrolledClipView(contentView)
+                return
+            }
+        }
+        if let rect = pendingReveal {
             pendingReveal = nil
             documentView.scrollToVisible(rect)
         }
@@ -115,23 +149,23 @@ private final class ResultLabel: NSView {
     override var isFlipped: Bool { true }
     override func draw(_ dirtyRect: NSRect) {
         (text as NSString).draw(with: bounds, options: [.usesLineFragmentOrigin, .usesFontLeading],
-            attributes: PanelPresentation.attributes(size: size, bold: bold,
+            attributes: PanelPresentation.attributes(size: size, weight: bold ? .semibold : .regular,
                 color: primary ? PanelPalette.ink : PanelPalette.secondary, prose: prose))
     }
 }
 private final class ResultAction: NSButton {
-    var text = ""
-    var size: CGFloat = 15
-    var selected = false
-    var isHeadword = false
-    var textFrame = CGRect.zero
-    var tagLabel: PanelPresentation.Label?
+    let item: PanelPresentation.TargetFrame
+    let selected: Bool
+    let isTranslationRow: Bool
     var onClick: (() -> Void)?
     override var acceptsFirstResponder: Bool { false }
     override var isFlipped: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-    override init(frame: NSRect) {
-        super.init(frame: frame)
+    init(item: PanelPresentation.TargetFrame, selected: Bool, isTranslationRow: Bool) {
+        self.item = item
+        self.selected = selected
+        self.isTranslationRow = isTranslationRow
+        super.init(frame: item.frame)
         isBordered = false
         setButtonType(.momentaryChange)
         target = self
@@ -144,13 +178,44 @@ private final class ResultAction: NSButton {
             PanelPalette.selection.setFill()
             NSBezierPath(roundedRect: bounds, xRadius: 8, yRadius: 8).fill()
         }
-        (text as NSString).draw(with: textFrame, options: [.usesLineFragmentOrigin, .usesFontLeading],
-            attributes: PanelPresentation.attributes(size: size, bold: isHeadword && size == 18,
-                color: isHeadword && size == 15 && !selected ? PanelPalette.secondary : PanelPalette.ink))
-        if let tagLabel {
-            let rect = tagLabel.frame.offsetBy(dx: -frame.minX, dy: -frame.minY)
-            (tagLabel.text as NSString).draw(with: rect, options: [.usesLineFragmentOrigin, .usesFontLeading],
-                attributes: PanelPresentation.attributes(size: tagLabel.size, color: PanelPalette.secondary))
+        let textFrame = item.textFrame.offsetBy(dx: -frame.minX, dy: -frame.minY)
+        let text = item.attributedText(selected: selected)
+        if !drawSingleLine(text, in: textFrame) {
+            text.draw(with: textFrame, options: [.usesLineFragmentOrigin, .usesFontLeading])
         }
+        if let bookmark = item.bookmarkFrame {
+            let rect = bookmark.offsetBy(dx: -frame.minX, dy: -frame.minY)
+            let path = NSBezierPath()
+            path.move(to: CGPoint(x: rect.minX, y: rect.minY))
+            path.line(to: CGPoint(x: rect.maxX, y: rect.minY))
+            path.line(to: CGPoint(x: rect.maxX, y: rect.maxY))
+            path.line(to: CGPoint(x: rect.midX, y: rect.maxY - 3))
+            path.line(to: CGPoint(x: rect.minX, y: rect.maxY))
+            path.close()
+            PanelPresentation.matchColor(accent: PanelPalette.accent, ink: PanelPalette.ink, selected: selected).setFill()
+            path.fill()
+        }
+        for label in [item.leadingLabel, item.tag].compactMap({ $0 }) {
+            let rect = label.frame.offsetBy(dx: -frame.minX, dy: -frame.minY)
+            (label.text as NSString).draw(with: rect, options: [.usesLineFragmentOrigin, .usesFontLeading],
+                attributes: PanelPresentation.attributes(size: label.size, color: selected ? PanelPalette.ink : PanelPalette.secondary))
+        }
+    }
+
+    // Center the visible glyphs; ascenders and descenders differ between words.
+    private func drawSingleLine(_ text: NSAttributedString, in rect: CGRect) -> Bool {
+        guard isTranslationRow, !text.string.contains(where: { $0.isNewline }),
+              let context = NSGraphicsContext.current?.cgContext else { return false }
+        let line = CTLineCreateWithAttributedString(text)
+        let ink = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
+        guard !ink.isEmpty, CTLineGetTypographicBounds(line, nil, nil, nil) <= rect.width else { return false }
+        context.saveGState()
+        context.translateBy(x: rect.minX, y: rect.midY)
+        context.scaleBy(x: 1, y: -1)
+        context.textMatrix = .identity
+        context.textPosition = CGPoint(x: 0, y: -ink.midY)
+        CTLineDraw(line, context)
+        context.restoreGState()
+        return true
     }
 }

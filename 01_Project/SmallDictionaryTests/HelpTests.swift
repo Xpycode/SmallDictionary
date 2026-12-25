@@ -74,6 +74,25 @@ final class HelpTests: XCTestCase {
         XCTAssertEqual(model.selection, "lookup")
     }
 
+    func testLookupGuidanceIsSearchableOffline() throws {
+        let resources = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("SmallDictionary/Resources/Help")
+        let content = try HelpContent(manifest: "help-manifest", in: XCTUnwrap(Bundle(url: resources)))
+        let model = HelpViewModel(content: content)
+        for (topic, queries) in [
+            "commands": ["Command-Left Bracket", "Command-Option-5", "Recent searches"],
+            "lookup": ["Clear Recents", "Add to Personal Dictionary", "Word language",
+                       "part of speech", "bookmark"],
+            "settings": ["General", "About & Support", "credits"]
+        ] {
+            for query in queries {
+                model.searchText = query
+                XCTAssertTrue(model.searchHits.contains { $0.id == topic && $0.snippet != nil },
+                              "Missing \(query) in \(topic)")
+            }
+        }
+    }
+
     func testSettingsHelpCoversSupportButtons() throws {
         let resources = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .deletingLastPathComponent().appendingPathComponent("SmallDictionary/Resources/Help")

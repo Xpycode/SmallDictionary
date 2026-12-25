@@ -20,7 +20,7 @@ struct ModeBar: View {
                 }
             }
             Spacer(minLength: 0)
-            if width >= 410 {
+            if width >= 410 && page.canSwitchModes {
                 Text("Tab to switch").font(.system(size: 11)).foregroundStyle(Color(nsColor: PanelPalette.secondary))
             }
         }

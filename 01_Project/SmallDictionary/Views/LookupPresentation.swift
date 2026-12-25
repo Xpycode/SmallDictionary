@@ -34,6 +34,8 @@ struct LookupPresentation: Equatable, Sendable {
         let text: String
         var region: String? = nil
         var note: String? = nil
+        var matchRange: NSRange? = nil
+        var isPersonal = false
 
         /// Keep usage labels out of the copy, lookup and identity paths.
         var displayText: String {
@@ -54,18 +56,36 @@ struct LookupPresentation: Equatable, Sendable {
         let targets: [Target]
         var id: String { result.id }
 
-        init(result: LookupResult, generation: UInt64) {
+        // Presentation only. Keep the selectable spelling and match range untouched.
+        var article: String? {
+            guard result.lang == .german, result.grammar?.partOfSpeech == .noun else { return nil }
+            return result.grammar?.article?.rawValue
+        }
+
+        var partOfSpeech: String? {
+            switch result.grammar?.partOfSpeech {
+            case .noun: "noun"
+            case .verb: "verb"
+            case .adjective: "adjective"
+            case .adverb: "adverb"
+            case nil: nil
+            }
+        }
+
+        init(result: LookupResult, generation: UInt64, query: String) {
             self.result = result
             let region = result.lang == .german ? GermanUsage.region(for: result.headword) : nil
             headword = Target(id: .headword(resultID: result.id, generation: generation),
-                              text: result.headword, region: region)
+                              text: result.headword, region: region,
+                              matchRange: MatchRanges.utf16Range(in: result.headword, query: query))
             if result.translations.isEmpty {
                 targets = [Target(id: .translation(resultID: result.id, index: nil, generation: generation), text: result.headword, region: region)]
             } else {
                 targets = result.translations.enumerated().map { index, text in
-                    Target(id: .translation(resultID: result.id, index: index, generation: generation),
-                           text: text, region: result.lang == .english ? GermanUsage.region(for: text) : nil,
-                           note: result.personalEntries[text]?.note)
+                    let personal = result.personalEntries[text]
+                    return Target(id: .translation(resultID: result.id, index: index, generation: generation),
+                                  text: text, region: result.lang == .english ? GermanUsage.region(for: text) : nil,
+                                  note: personal?.note, isPersonal: personal != nil)
                 }
             }
         }
@@ -116,7 +136,7 @@ struct LookupPresentation: Equatable, Sendable {
         }
     }
 
-    var showsModeBar: Bool { !synonymSections.isEmpty || !originSections.isEmpty }
+    var canSwitchModes: Bool { !synonymSections.isEmpty || !originSections.isEmpty }
 
     func isEnabled(_ mode: Mode) -> Bool {
         switch mode {
@@ -153,7 +173,7 @@ struct LookupPresentation: Equatable, Sendable {
         self.generation = generation
         self.query = query
         let variants = Set(Fold.queryVariants(for: query.trimmingCharacters(in: .whitespacesAndNewlines)))
-        let entries = results.map { Entry(result: $0, generation: generation) }
+        let entries = results.map { Entry(result: $0, generation: generation, query: query) }
         exactEntries = entries.filter { variants.contains(Fold.fold($0.result.headword)) }
         relatedEntries = entries.filter { !variants.contains(Fold.fold($0.result.headword)) }
         let ordered = exactEntries + relatedEntries

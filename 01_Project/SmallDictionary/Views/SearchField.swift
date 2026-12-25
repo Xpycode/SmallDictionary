@@ -210,6 +210,7 @@ struct SearchField: NSViewRepresentable {
             case #selector(NSResponder.insertBacktab(_:)):
                 return !textView.hasMarkedText() && viewModel?.cycleMode(backwards: true) == true
             case #selector(NSResponder.cancelOperation(_:)):
+                guard !textView.hasMarkedText() else { return false }
                 onEscape?()
                 return true
             case #selector(NSResponder.moveLeft(_:)), #selector(NSResponder.moveRight(_:)):
@@ -226,6 +227,7 @@ struct SearchField: NSViewRepresentable {
                 onMoveUp?()
                 return true
             case #selector(NSResponder.insertNewline(_:)):
+                guard !textView.hasMarkedText() else { return false }
                 let modifiers = NSApp.currentEvent?.modifierFlags.intersection([.command, .option, .control, .shift])
                 onConfirm?(modifiers == .command)
                 return true

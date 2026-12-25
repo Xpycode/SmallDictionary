@@ -24,7 +24,7 @@ struct PanelRootView: View {
     let onConfirm: (Bool) -> Void
     let onEscape: () -> Void
     let onOpenSettings: () -> Void
-    let onPersonalEntry: ((PersonalEditorRequest) -> Void)?
+    let onPersonalEntry: ((PersonalEditorRequest?) -> Void)?
     /// Reports the content's desired panel height (Spotlight-style resizing).
     var onHeightChange: (CGFloat) -> Void = { _ in }
 
@@ -33,7 +33,7 @@ struct PanelRootView: View {
         onConfirm: @escaping (Bool) -> Void = { _ in },
         onEscape: @escaping () -> Void = {},
         onOpenSettings: @escaping () -> Void = {},
-        onPersonalEntry: ((PersonalEditorRequest) -> Void)? = nil,
+        onPersonalEntry: ((PersonalEditorRequest?) -> Void)? = nil,
         onHeightChange: @escaping (CGFloat) -> Void = { _ in }
     ) {
         self.viewModel = viewModel
@@ -50,19 +50,30 @@ struct PanelRootView: View {
     }
 
     @State private var contentWidth: CGFloat = PanelPresentation.panelWidth
+    @State private var previousResultsHeight: CGFloat = 0
     @State private var measuredFooterHeight: CGFloat = PanelPresentation.footerHeight
 
     private var footerHeight: CGFloat {
         min(120, max(PanelPresentation.footerHeight, measuredFooterHeight))
     }
 
-    /// Height the content currently wants — pure, derived from view-model
-    /// state, so it changes exactly when the panel should resize.
+    private var emptyState: EmptyStateView {
+        EmptyStateView(viewModel: viewModel, width: contentWidth, open: onPersonalEntry)
+    }
+
     private var contentHeight: CGFloat {
-        PanelPresentation.contentHeight(phase: viewModel.phase, presentation: viewModel.presentation, width: contentWidth, suggestionCount: viewModel.suggestions.count, footerHeight: footerHeight) + (viewModel.personalDictionaryWarning == nil ? 0 : 30)
+        if viewModel.selectedRecent != nil {
+            return RecentLookups.panelHeight(count: viewModel.recents.count)
+        }
+        return PanelPresentation.contentHeight(phase: viewModel.phase, presentation: viewModel.presentation,
+            width: contentWidth, suggestionCount: viewModel.displayedSuggestions.count,
+            footerHeight: footerHeight, previousResultsHeight: previousResultsHeight,
+            missRowHeight: viewModel.phase == .noMatch ? emptyState.row.height : PanelPresentation.noMatchRowHeight)
     }
 
     var body: some View {
+        let height = contentHeight
+        let panelHeight = height + (viewModel.personalDictionaryWarning == nil ? 0 : 30)
         // Continuous rounded shape — must be the same radius the panel clips to.
         let panelShape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
 
@@ -79,25 +90,33 @@ struct PanelRootView: View {
 
                 // Divider + results area only exist when there is something
                 // below the bar, so idle collapses to the bare search bar.
-                if viewModel.phase != .idle {
+                if viewModel.selectedRecent != nil {
+                    Rectangle()
+                        .fill(Color(nsColor: .separatorColor).opacity(0.5))
+                        .frame(height: PanelPresentation.dividerHeight)
+                    RecentLookups(model: viewModel)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if viewModel.phase != .idle {
                     Rectangle()
                         .fill(Color(nsColor: .separatorColor).opacity(0.5))
                         .frame(height: PanelPresentation.dividerHeight)
 
+                    if viewModel.phase == .results || viewModel.phase == .noMatch {
+                        ModeBar(viewModel: viewModel, width: contentWidth)
+                    }
                     if viewModel.phase == .results {
-                        if viewModel.presentation.showsModeBar {
-                            ModeBar(viewModel: viewModel, width: contentWidth)
-                        }
                         ResultsList(viewModel: viewModel, width: contentWidth)
                     } else {
-                        EmptyStateView(viewModel: viewModel)
+                        emptyState
                             .frame(height: viewModel.phase == .noMatch
-                                ? PanelPresentation.noMatchRowHeight + 2 * PanelPresentation.listVerticalPadding : nil)
-                        if !viewModel.suggestions.isEmpty {
+                                ? emptyState.row.height + 2 * PanelPresentation.listVerticalPadding : nil)
+                        if !viewModel.displayedSuggestions.isEmpty {
                             SuggestionList(viewModel: viewModel, width: contentWidth)
+                        } else if viewModel.phase == .noMatch {
+                            Spacer(minLength: 0)
                         }
                     }
-                    if viewModel.phase == .results || !viewModel.suggestions.isEmpty {
+                    if viewModel.phase == .results || !viewModel.displayedSuggestions.isEmpty {
                         Rectangle()
                             .fill(Color(nsColor: .separatorColor).opacity(0.5))
                             .frame(height: PanelPresentation.dividerHeight)
@@ -154,10 +173,12 @@ struct PanelRootView: View {
             onOpenSettings()
             return .handled
         }
-        // Report on appear and on every content-driven change; the controller
-        // owns what happens with it (and clamps against the screen).
-        .onAppear { onHeightChange(contentHeight) }
-        .onChange(of: contentHeight) { _, height in onHeightChange(height) }
+        // Hold the last results height through consecutive misses. Clearing resets it.
+        .onChange(of: viewModel.phase == .noMatch ? nil : height, initial: true) { _, measured in
+            guard let measured else { return }
+            previousResultsHeight = viewModel.phase == .results ? measured : 0
+        }
+        .onChange(of: panelHeight, initial: true) { _, height in onHeightChange(height) }
     }
 
     private func shortcutKeycap(_ title: String) -> some View {
@@ -271,6 +292,9 @@ struct PanelRootView: View {
             themeMark
                 .accessibilityHidden(true)
 
+            BackButton(model: viewModel)
+                .frame(width: BackButton.side, height: BackButton.side)
+
             SearchField(
                 viewModel: viewModel,
                 onMoveUp: { viewModel.moveSelectionUp(width: contentWidth) },
@@ -288,9 +312,7 @@ struct PanelRootView: View {
             )
 
             if let open = onPersonalEntry {
-                PersonalDictionaryActions(addTitle: viewModel.phase == .results ? "Add translation…" : "Add entry…",
-                    canEdit: viewModel.editPersonalRequest != nil, onAdd: { open(viewModel.addPersonalRequest) },
-                    onEdit: { if let request = viewModel.editPersonalRequest { open(request) } })
+                PersonalDictionaryActions { open(nil) }
                     .frame(width: 26, height: 24)
             }
             GearButton { onOpenSettings() }
