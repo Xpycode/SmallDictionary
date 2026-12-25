@@ -43,13 +43,20 @@ class WordInfoSchemaTests(unittest.TestCase):
         self.assertEqual(origins("en", "missing"), [])
 
     def test_integrity(self):
-        self.assertEqual(self.db.execute("PRAGMA user_version").fetchone(), (1,))
+        self.assertEqual(self.db.execute("PRAGMA user_version").fetchone(), (2,))
         self.assertEqual(self.db.execute("PRAGMA foreign_key_check").fetchall(), [])
         self.assertEqual(self.db.execute("SELECT value FROM metadata WHERE key='dictionary_sha256'").fetchone(),
                          ("fixture",))
+        self.assertEqual(self.db.execute("SELECT pos,article FROM entry WHERE id=1").fetchone(),
+                         ("noun", "die"))
         for statement in (
-            "INSERT INTO entry VALUES (4,'de','Bank')",
-            "INSERT INTO entry VALUES (4,'fr','Bank')",
+            "UPDATE entry SET pos='other' WHERE id=2",
+            "UPDATE entry SET article='ein' WHERE id=1",
+            "UPDATE entry SET pos='verb' WHERE id=1",
+            "UPDATE entry SET pos=NULL WHERE id=1",
+            "UPDATE entry SET pos='noun',article='die' WHERE id=2",
+            "INSERT INTO entry(id,lang,headword) VALUES (4,'de','Bank')",
+            "INSERT INTO entry(id,lang,headword) VALUES (4,'fr','Bank')",
             "INSERT INTO entry_group VALUES (1,1.5,12)",
             "INSERT INTO term VALUES (11,1.5,'test',NULL,'synonym')",
             "INSERT INTO origin VALUES (1,1.5,'test','Bank')",

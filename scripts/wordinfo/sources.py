@@ -81,7 +81,7 @@ def verified_sources(manifest):
     filtered = ROOT / spec["kaikki"]["filtered_path"]
     metadata["kaikki_filtered_sha256"] = spec["kaikki"]["filtered_sha256"]
     verify(filtered, metadata["kaikki_filtered_sha256"])
-    return dict(paths, kaikki=filtered, metadata=metadata)
+    return dict(paths, kaikki_raw=paths["kaikki"], kaikki=filtered, metadata=metadata)
 
 
 def fetch(item):

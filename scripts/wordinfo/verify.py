@@ -20,6 +20,9 @@ def verify(db, ranks, counts, verbose):
         print("Glosses", db.execute("SELECT count(gloss) FROM meaning").fetchone()[0])
     for lang, (sample, synonyms, origins) in BASELINE.items():
         stats = counts[lang]
+        actual = db.execute("SELECT count(pos),count(article) FROM entry WHERE lang=?", (lang,)).fetchone()
+        if actual != (stats["pos"], stats["article"]) or not actual[0] or bool(actual[1]) != (lang == "de"):
+            issues.append(f"{lang} invalid grammar coverage: {actual}")
         # Count through the views the app reads, so empty/self-only groups
         # and missing links can't satisfy the importer's own coverage checks.
         for mode, view in (("synonyms", "word_terms"), ("origins", "word_origins")):

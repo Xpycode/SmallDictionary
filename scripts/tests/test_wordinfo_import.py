@@ -39,7 +39,17 @@ class ImportTests(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
         self.destination = self.root / "WordInfo.sqlite3"
-        self.inputs = {name: self.root / name for name in ("dictionary", "ot", "oewn", "kaikki")}
+        self.inputs = {name: self.root / name for name in ("dictionary", "ot", "oewn", "kaikki", "kaikki_raw")}
+        rows = [
+            dict(word="Haus", lang_code="de", pos="noun", senses=[dict(tags=["neuter"])],
+                 forms=[dict(form="Haus", tags=["nominative", "singular"])]),
+            dict(word="Ha\u0308user", lang_code="de", pos="noun", senses=[dict(tags=["plural"])]),
+            dict(word="gehen", lang_code="de", pos="verb", senses=[{}]),
+            dict(word="run", lang_code="de", pos="adv", senses=[{}]),
+            dict(word="run", lang_code="en", pos="verb", senses=[{}]),
+            dict(word="run", lang_code="en", pos="noun", senses=[{}]),
+        ]
+        self.inputs["kaikki_raw"].write_bytes(gzip.compress(b"\n".join(json.dumps(r).encode() for r in rows)))
         self.inputs["metadata"] = {"dictionary_sha256": "fixture"}
         with closing(sqlite3.connect(self.inputs["dictionary"])) as db:
             db.execute("CREATE TABLE lookup(lang,written_rep,rel_importance)")
@@ -168,6 +178,8 @@ class ImportTests(unittest.TestCase):
         spec = importlib.util.spec_from_file_location("build_wordinfo", script)
         cli = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(cli)
+        self.destination = self.root / "Resources" / "WordInfo.sqlite3"
+        self.destination.parent.mkdir()
         cli.BUNDLE = self.destination
         cli.CANDIDATE = self.root / "candidate"
         self.destination.write_bytes(b"bundle")
@@ -203,3 +215,67 @@ class ImportTests(unittest.TestCase):
             cli.CANDIDATE.write_bytes(b"smaller")
             cli.main()
             self.assertEqual(self.destination.read_bytes(), b"smaller")
+
+    def test_candidate_only_exclusive_and_never_promotes(self):
+        cli = self.cli()
+        def run(path):
+            with (patch.object(sys, "argv", [cli.__file__, "--manifest", "fixture",
+                                             "--candidate-only", str(path)]),
+                  patch.object(cli, "verified_sources", return_value=self.inputs),
+                  patch.object(cli, "build", side_effect=lambda inputs, dest, **kw: dest.write_bytes(b"new"))):
+                cli.main()
+
+        fresh = self.root / "isolated" / "candidate"
+        run(fresh)
+        self.assertEqual(fresh.read_bytes(), b"new")
+        link = self.root / "link"
+        link.symlink_to(self.root / "missing")
+        for path in (fresh, link, cli.CANDIDATE, self.destination, self.inputs["dictionary"]):
+            with self.subTest(path=path), self.assertRaises(FileExistsError):
+                run(path)
+        self.assertEqual(self.destination.read_bytes(), b"bundle")
+        self.destination.unlink()
+        with self.assertRaises(ValueError):
+            run(self.destination)
+        alias = self.root / "alias"
+        alias.symlink_to(self.destination.parent, target_is_directory=True)
+        for folder in (self.destination.parent, alias, self.root / "resources"):
+            path = folder / "nested" / "other.sqlite3"
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                run(path)
+            self.assertFalse(path.exists())
+        self.assertFalse(self.destination.exists())
+        self.assertEqual(cli.CANDIDATE.read_bytes(), b"candidate")
+
+    def test_exact_grammar_includes_isolated_keys_and_excludes_aliases(self):
+        db = self.convert()
+        self.assertEqual(list(db.execute("""SELECT lang,headword,pos,article,grammar_title
+                         FROM entry WHERE pos IS NOT NULL ORDER BY lang,headword""")), [
+            ("de", "Haus", "noun", "das", None),
+            ("de", "Häuser", "noun", None, "Ha\u0308user"),
+            ("de", "gehen", "verb", None, None),
+            ("de", "run", "adv", None, None)])
+
+    def test_truncated_grammar_keeps_previous_database(self):
+        self.destination.write_bytes(b"previous")
+        path = self.inputs["kaikki_raw"]
+        path.write_bytes(path.read_bytes()[:-3])
+        with self.assertRaises(EOFError):
+            self.convert()
+        self.assertEqual(self.destination.read_bytes(), b"previous")
+
+    def test_candidate_only_refuses_concurrent_destination(self):
+        cli = self.cli()
+        path = self.root / "race"
+
+        def convert(inputs, stage, **kwargs):
+            path.write_bytes(b"concurrent")
+            stage.write_bytes(b"new")
+
+        with (patch.object(sys, "argv", [cli.__file__, "--manifest", "fixture", "--candidate-only", str(path)]),
+              patch.object(cli, "verified_sources", return_value=self.inputs),
+              patch.object(cli, "build", side_effect=convert),
+              self.assertRaises(FileExistsError)):
+            cli.main()
+        self.assertEqual(path.read_bytes(), b"concurrent")
+        self.assertEqual(self.destination.read_bytes(), b"bundle")

@@ -33,6 +33,13 @@ final class WordInfoContractTests: XCTestCase {
 
         XCTAssertEqual(try rows("PRAGMA user_version") { Int(sqlite3_column_int64($0, 0)) },
                        [WordInfo.schemaVersion])
+        let grammar = try rows("SELECT pos, article FROM entry WHERE lang='de' AND headword='Bank'") { row in
+            WordInfo.Grammar(
+                partOfSpeech: try XCTUnwrap(WordInfo.PartOfSpeech(rawValue: String(cString: XCTUnwrap(sqlite3_column_text(row, 0))))),
+                article: try XCTUnwrap(WordInfo.Article(rawValue: String(cString: XCTUnwrap(sqlite3_column_text(row, 1)))))
+            )
+        }
+        XCTAssertEqual(grammar, [.init(partOfSpeech: .noun, article: .die)])
         let terms = try rows("""
             SELECT lang, headword, group_position, term_position, text, tag, relation, gloss
             FROM word_terms ORDER BY lang, headword, group_position, term_position

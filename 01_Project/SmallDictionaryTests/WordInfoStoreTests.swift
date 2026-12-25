@@ -31,7 +31,7 @@ final class WordInfoStoreTests: XCTestCase {
     func testOrderedBatchPreservesPositionsRelationsAndExactKeys() async throws {
         let url = try temporaryURL()
         try fixture(at: url, extra: """
-            INSERT INTO entry VALUES (4, 'en', 'Bank'), (5, 'de', 'Häuser');
+            INSERT INTO entry(id, lang, headword) VALUES (4, 'en', 'Bank'), (5, 'de', 'Häuser');
             INSERT INTO origin VALUES (4, 1, 'Different language', 'Bank'), (5, 1, 'History', 'Haus');
             """)
         let store = WordInfoStore(databaseURL: url)
@@ -58,9 +58,9 @@ final class WordInfoStoreTests: XCTestCase {
         XCTAssertEqual(batch[5].origins.first?.sourceTitle, "Haus")
     }
 
-    func testBothQueriesSearchCompositeIndexWithoutTableScans() throws {
+    func testAllQueriesSearchCompositeIndexWithoutTableScans() throws {
         try fixture(at: temporaryURL()) { db in
-            for sql in [WordInfoStore.termsSQL, WordInfoStore.originsSQL] {
+            for sql in [WordInfoStore.termsSQL, WordInfoStore.originsSQL, WordInfoStore.grammarSQL] {
                 var statement: OpaquePointer?
                 XCTAssertEqual(sqlite3_prepare_v2(db, "EXPLAIN QUERY PLAN " + sql, -1, &statement, nil), SQLITE_OK)
                 let stmt = try XCTUnwrap(statement)
@@ -77,6 +77,75 @@ final class WordInfoStoreTests: XCTestCase {
                 XCTAssertFalse(steps.contains { $0.contains("SCAN ") }, steps.description)
             }
         }
+    }
+
+    func testGrammarUsesExactKeysWithoutLoadingOtherTables() async throws {
+        let url = try temporaryURL()
+        try fixture(at: url, extra: """
+            DROP VIEW word_terms;
+            DROP VIEW word_origins;
+            INSERT INTO entry(lang, headword, pos) VALUES ('de','Übersetzen','noun'), ('de','übersetzen','verb');
+            """)
+        let noun = WordInfo.Key(language: .german, headword: "U\u{308}bersetzen")
+        let verb = WordInfo.Key(language: .german, headword: "übersetzen")
+        let store = WordInfoStore(databaseURL: url)
+        let result = try await store.grammar(for: [english, bank, bank, verb, noun,
+            .init(language: .english, headword: "Bank"), .init(language: .german, headword: "uber")])
+        XCTAssertEqual(result, [bank: .init(partOfSpeech: .noun, article: .die),
+                                verb: .init(partOfSpeech: .verb, article: nil),
+                                noun: .init(partOfSpeech: .noun, article: nil)])
+    }
+
+    func testLegacySnapshotDoesNotRequireGrammarColumns() async throws {
+        let url = try temporaryURL()
+        try fixture(at: url, extra: """
+            PRAGMA user_version=1;
+            ALTER TABLE entry RENAME TO original_entry;
+            CREATE TABLE entry AS SELECT id,lang,headword FROM original_entry;
+            """)
+        let store = WordInfoStore(databaseURL: url)
+        let grammar = try await store.grammar(for: [bank])
+        XCTAssertTrue(grammar.isEmpty)
+        let original = try await store.wordInfo(for: [bank])
+        XCTAssertEqual(original.first?.origins.count, 2)
+        XCTAssertEqual(original.first?.groups.count, 2)
+    }
+
+    func testGrammarRejectsMalformedFieldsIndependently() async throws {
+        let url = try temporaryURL()
+        try fixture(at: url, extra: """
+            PRAGMA ignore_check_constraints=ON;
+            UPDATE entry SET article='die'||char(0)||'x' WHERE id=1;
+            UPDATE entry SET article='der', pos='noun' WHERE id=2;
+            UPDATE entry SET pos='invalid', article='die' WHERE id=3;
+            INSERT INTO entry(lang,headword,pos,article) VALUES ('de','gehen','verb','das');
+            """)
+        let verb = WordInfo.Key(language: .german, headword: "gehen")
+        let result = try await WordInfoStore(databaseURL: url).grammar(for: [
+            bank, english, verb, .init(language: .german, headword: "Sitzbank")])
+        XCTAssertEqual(result, [bank: .init(partOfSpeech: .noun, article: nil),
+                                english: .init(partOfSpeech: .noun, article: nil),
+                                verb: .init(partOfSpeech: .verb, article: nil)])
+    }
+
+    func testGrammarRejectsUnsupportedSchemaAndCancelsDuringBatch() async throws {
+        let url = try temporaryURL()
+        try fixture(at: url, extra: "PRAGMA user_version=999")
+        let store = WordInfoStore(databaseURL: url)
+        do {
+            _ = try await store.grammar(for: [bank])
+            XCTFail("Unsupported schema accepted")
+        } catch let failure as WordInfoStore.Failure {
+            XCTAssertEqual(failure, .wrongVersion(999))
+        }
+        let valid = try temporaryURL()
+        try fixture(at: valid)
+        let cancelling = WordInfoStore(databaseURL: valid) { withUnsafeCurrentTask { $0?.cancel() } }
+        let request = Task { [bank, english] in try await cancelling.grammar(for: [bank, english]) }
+        do {
+            _ = try await request.value
+            XCTFail("Returned partial grammar")
+        } catch is CancellationError {}
     }
 
     func testCancellationLeavesNextRequestUsable() async throws {

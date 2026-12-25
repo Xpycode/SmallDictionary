@@ -79,3 +79,18 @@ class GrammarAuditTests(unittest.TestCase):
         row = noun()
         row["forms"][0]["tags"].append("neuter")
         self.assertEqual(audit.labels([row]), ("noun", "das"))
+
+
+class GrammarImportTests(unittest.TestCase):
+    def test_conflicts_cannot_recover_during_streaming(self):
+        from scripts.wordinfo.convert import grammar
+        with tempfile.TemporaryDirectory() as tmp:
+            raw = Path(tmp) / "raw.gz"
+            ranks = {"de": {"Haus": 1}}
+            for middle in (noun(), noun("feminine"), dict(noun(), forms=[]),
+                           dict(noun(), senses=[]), dict(noun(), pos="verb")):
+                with self.subTest(middle=middle):
+                    rows = [noun(), middle, noun()]
+                    records = [dict(redirect="Haus"), *rows, dict(noun(), word="haus")]
+                    raw.write_bytes(gzip.compress(b"\n".join(json.dumps(r).encode() for r in records)))
+                    self.assertEqual(grammar(raw, ranks), {("de", "Haus"): (*audit.labels(rows), None)})

@@ -4,7 +4,7 @@ import SQLite3
 
 /// Only accepted exact dictionary keys reach this store. No folding, prefix
 /// search or translation lookup occurs on the supplemental connection.
-actor WordInfoStore: WordInfoProviding {
+actor WordInfoStore: WordInfoProviding, GrammarProviding {
     private let databaseURL: URL?
     private let logger = Logger(subsystem: "com.lucesumbrarum.SmallDictionary", category: "WordInfoStore")
 
@@ -38,9 +38,15 @@ actor WordInfoStore: WordInfoProviding {
     func wordInfo(for keys: [WordInfo.Key]) async throws -> [WordInfo] {
         try Task.checkCancellation()
         guard !keys.isEmpty else { return [] }
+        return try withDatabase { db, _ in try read(keys, in: db) }
+    }
+
+    private func withDatabase<T>(_ read: (OpaquePointer, Int) throws -> T) throws -> T {
         do {
             guard let databaseURL else { throw Failure.missingResource }
-            return try read(keys, at: databaseURL)
+            let result = try openDatabase(at: databaseURL, read)
+            try Task.checkCancellation()
+            return result
         } catch let failure as Failure {
             // SQLite can report SQLITE_INTERRUPT during prepare or step.
             try Task.checkCancellation()
@@ -52,30 +58,34 @@ actor WordInfoStore: WordInfoProviding {
 
     /// Keep handles within one synchronous actor turn. Open once per batch so
     /// that a missing or damaged file can be replaced before the next request.
-    private func read(_ keys: [WordInfo.Key], at url: URL) throws -> [WordInfo] {
+    private func openDatabase<T>(at url: URL, _ read: (OpaquePointer, Int) throws -> T) throws -> T {
         var handle: OpaquePointer?
         let status = sqlite3_open_v2(url.path, &handle, SQLITE_OPEN_READONLY | SQLITE_OPEN_PRIVATECACHE, nil)
         defer { sqlite3_close_v2(handle) }
         guard status == SQLITE_OK, let db = handle else { throw Failure.sqlite(status) }
         sqlite3_progress_handler(db, 100, { _ in Task.isCancelled ? 1 : 0 }, nil)
 
-        func prepare(_ sql: String) throws -> OpaquePointer {
-            var statement: OpaquePointer?
-            let code = sqlite3_prepare_v2(db, sql, -1, &statement, nil)
-            guard code == SQLITE_OK, let statement else { throw Failure.sqlite(code) }
-            return statement
-        }
-
-        let version = try prepare("PRAGMA user_version")
+        let version = try prepare("PRAGMA user_version", in: db)
         defer { sqlite3_finalize(version) }
         let result = sqlite3_step(version)
         guard result == SQLITE_ROW else { throw Failure.sqlite(result) }
         let value = Int(sqlite3_column_int(version, 0))
-        guard value == WordInfo.schemaVersion else { throw Failure.wrongVersion(value) }
+        guard value == 1 || value == WordInfo.schemaVersion else { throw Failure.wrongVersion(value) }
 
-        let terms = try prepare(Self.termsSQL)
+        return try read(db, value)
+    }
+
+    private func prepare(_ sql: String, in db: OpaquePointer) throws -> OpaquePointer {
+        var statement: OpaquePointer?
+        let code = sqlite3_prepare_v2(db, sql, -1, &statement, nil)
+        guard code == SQLITE_OK, let statement else { throw Failure.sqlite(code) }
+        return statement
+    }
+
+    private func read(_ keys: [WordInfo.Key], in db: OpaquePointer) throws -> [WordInfo] {
+        let terms = try prepare(Self.termsSQL, in: db)
         defer { sqlite3_finalize(terms) }
-        let origins = try prepare(Self.originsSQL)
+        let origins = try prepare(Self.originsSQL, in: db)
         defer { sqlite3_finalize(origins) }
 
         var seen = Set<WordInfo.Key>()
@@ -135,5 +145,43 @@ actor WordInfoStore: WordInfoProviding {
 
     private func text(_ statement: OpaquePointer, _ column: Int32) -> String? {
         sqlite3_column_text(statement, column).map { String(cString: $0) }
+    }
+}
+
+extension WordInfoStore {
+    static let grammarSQL = """
+        SELECT pos, article FROM entry WHERE lang = ?1 AND headword = ?2
+        """
+
+    func grammar(for keys: [WordInfo.Key]) async throws -> [WordInfo.Key: WordInfo.Grammar] {
+        try Task.checkCancellation()
+        guard !keys.isEmpty else { return [:] }
+        return try withDatabase { db, version in
+            guard version >= 2 else { return [:] }
+            let statement = try prepare(Self.grammarSQL, in: db)
+            defer { sqlite3_finalize(statement) }
+            var seen = Set<WordInfo.Key>()
+            var batch: [WordInfo.Key: WordInfo.Grammar] = [:]
+            for key in keys {
+                try Task.checkCancellation()
+                guard seen.insert(key).inserted else { continue }
+                try rows(statement, key: key) { row in
+                    guard let pos = code(row, 0).flatMap(WordInfo.PartOfSpeech.init(rawValue:)) else { return }
+                    let article = key.language == .german && pos == .noun
+                        ? code(row, 1).flatMap(WordInfo.Article.init(rawValue:)) : nil
+                    batch[key] = .init(partOfSpeech: pos, article: article)
+                }
+            }
+            return batch
+        }
+    }
+
+    // Only decode short ASCII codes. Avoid truncating malformed text at embedded NULs.
+    private func code(_ row: OpaquePointer, _ column: Int32) -> String? {
+        guard sqlite3_column_type(row, column) == SQLITE_TEXT,
+              let bytes = sqlite3_column_text(row, column) else { return nil }
+        let count = Int(sqlite3_column_bytes(row, column))
+        guard (3...4).contains(count) else { return nil }
+        return String(bytes: UnsafeBufferPointer(start: bytes, count: count), encoding: .ascii)
     }
 }

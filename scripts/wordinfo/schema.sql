@@ -1,7 +1,7 @@
--- WordInfo v1. Enable foreign keys on every writer connection.
+-- WordInfo v2. Enable foreign keys on every writer connection.
 -- Use NFC headwords on both sides of the binary key. Never fold case or accents.
 PRAGMA foreign_keys = ON;
-PRAGMA user_version = 1;
+PRAGMA user_version = 2;
 
 -- Builder records dictionary_sha256 and source-specific versions, hashes and notices.
 CREATE TABLE metadata (
@@ -13,6 +13,11 @@ CREATE TABLE entry (
     id INTEGER PRIMARY KEY,
     lang TEXT NOT NULL CHECK (lang IN ('de','en')),
     headword TEXT NOT NULL CHECK (length(headword) > 0),
+    pos TEXT CHECK (pos IN ('noun','verb','adj','adv')),
+    article TEXT CHECK (article IS NULL OR
+        (lang='de' AND pos IS 'noun' AND article IN ('der','die','das'))),
+    -- The source page title is headword unless normalization changed it.
+    grammar_title TEXT CHECK (grammar_title IS NULL OR (pos IS NOT NULL AND length(grammar_title)>0)),
     UNIQUE (lang, headword)
 );
 

@@ -38,3 +38,24 @@ class SourceTests(unittest.TestCase):
         with self.assertRaises(EOFError):
             sources.prepare(self.source, self.output, sources.digest(self.source))
         self.assertEqual(self.output.read_bytes(), b"previous")
+
+    def test_verifies_both_kaikki_inputs_before_conversion(self):
+        spec = {}
+        for key in ("dictionary", "ot", "oewn", "kaikki"):
+            path = self.source if key == "kaikki" else self.root / key
+            if key != "kaikki":
+                path.write_bytes(key.encode())
+            spec[key] = dict(path=str(path), sha256=sources.digest(path), version="fixture",
+                             url="offline", notice="fixture")
+        spec["kaikki"].update(filtered_path=str(self.output), filtered_sha256=sources.digest(self.output))
+        manifest = self.root / "sources.json"
+        manifest.write_text(json.dumps(spec))
+        inputs = sources.verified_sources(manifest)
+        self.assertEqual(inputs["kaikki_raw"], self.source)
+        self.assertEqual(inputs["kaikki"], self.output)
+        for path in (self.source, self.output):
+            original = path.read_bytes()
+            path.write_bytes(b"changed")
+            with self.assertRaisesRegex(ValueError, "SHA-256"):
+                sources.verified_sources(manifest)
+            path.write_bytes(original)

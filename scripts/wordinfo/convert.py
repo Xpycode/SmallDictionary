@@ -12,6 +12,8 @@ import unicodedata
 import xml.etree.ElementTree as ET
 import zipfile
 
+from .audit_grammar import labels
+
 
 def nfc(text):
     return unicodedata.normalize("NFC", text)
@@ -195,7 +197,35 @@ def fallback(candidates, ranks, word):
     return None
 
 
+def grammar(path, ranks):
+    """Intersect the audited fields over every raw record, including origin-free ones."""
+    result = {}
+    with gzip.open(path, "rb") as stream:
+        for line in stream:
+            row = json.loads(line)
+            if row.get("redirect") or row["lang_code"] not in ranks:
+                continue
+            lang, title = row["lang_code"], row["word"]
+            word = nfc(title)
+            if word not in ranks[lang]:
+                continue
+            key = lang, word
+            pos, article = labels([row])
+            original = title if title != word else None
+            if key in result:
+                previous_pos, previous_article, previous_title = result[key]
+                # A conflict never recovers on a later agreeing row. Suppress
+                # labels if we cannot credit the spelling with a single title.
+                if previous_pos != pos or previous_title != original:
+                    pos = article = None
+                elif previous_article != article:
+                    article = None
+            result[key] = pos, article, original if pos else None
+    return result
+
+
 def populate(db, inputs, ranks):
+    fields = grammar(inputs["kaikki_raw"], ranks)
     forms = defaultdict(lambda: defaultdict(set))
     histories = wiktionary(inputs["kaikki"], ranks, forms)
     direct, english_aliases = english(inputs["oewn"], ranks["en"], forms)
@@ -208,7 +238,7 @@ def populate(db, inputs, ranks):
     counts = {}
     for lang, words in ranks.items():
         stats = counts[lang] = dict(keys=len(words), synonyms=0, origins=0,
-                                    synonym_aliases=0, origin_aliases=0, misses=0)
+                                    synonym_aliases=0, origin_aliases=0, misses=0, pos=0, article=0)
         for word in sorted(words):
             key = (lang, word)
             lemma = fallback(forms.get(key, ()), words, word)
@@ -227,12 +257,17 @@ def populate(db, inputs, ranks):
                         if others and (gloss, others) not in lists:
                             lists.append((gloss, others))
                 stats["synonym_aliases"] += bool(lists)
+            part, article, title = fields.get(key, (None, None, None))
+            stats["pos"] += bool(part)
+            stats["article"] += bool(article)
             if not lists and not origins:
                 stats["misses"] += 1
-                continue
+                if not part and not article:
+                    continue
             stats["synonyms"] += bool(lists)
             stats["origins"] += bool(origins)
-            eid = db.execute("INSERT INTO entry(lang,headword) VALUES (?,?)", key).lastrowid
+            eid = db.execute("INSERT INTO entry(lang,headword,pos,article,grammar_title) VALUES (?,?,?,?,?)",
+                             (*key, part, article, title)).lastrowid
             for pos, group in enumerate(lists or (), 1):
                 gloss, terms = group
                 if referrals[group] == 1:
@@ -263,7 +298,7 @@ def build(inputs, destination, *, check_coverage=True, verbose=False):
             counts = populate(db, inputs, ranks)
             db.commit()
             db.execute("VACUUM")
-            if (db.execute("PRAGMA user_version").fetchone() != (1,) or
+            if (db.execute("PRAGMA user_version").fetchone() != (2,) or
                     db.execute("PRAGMA integrity_check").fetchall() != [("ok",)] or
                     db.execute("PRAGMA foreign_key_check").fetchone()):
                 raise ValueError("Invalid WordInfo database")

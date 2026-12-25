@@ -24,7 +24,7 @@
     "path": "04_Exports/WordInfo/raw.jsonl.gz",
     "version": "English Wiktionary dump 2026-10-01, extracted 2026-10-30",
     "url": "https://kaikki.org/dictionary/raw-wiktextract-data.jsonl.gz",
-    "notice": "English Wiktionary contributors via Kaikki.org and Wiktextract (Tatu Ylonen), CC BY-SA 4.0. Filtered German and English origins, cleaned text and lemma links. Original titles in origin.source_title.",
+    "notice": "English Wiktionary contributors via Kaikki.org and Wiktextract (Tatu Ylonen), CC BY-SA 4.0. Filtered German and English origins, cleaned text and lemma links. Exact NFC headwords, agreed parts of speech and German articles mapped from singular noun genders. Original titles in origin.source_title and coalesce(entry.grammar_title, entry.headword).",
     "sha256": "5ff2c072f8099f2d2ce484bd6957bf179f046d2ad37bc36555edf8bb84cb5291",
     "filtered_path": "04_Exports/WordInfo/kaikki.filtered.sqlite3",
     "filtered_sha256": "78a595e395c0f72c3361f2f14b05baff98544d59ebe6a049358cdf0d2569a232"

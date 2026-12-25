@@ -1,5 +1,7 @@
 """Exercise only release.sh's read-only resource check on disposable bundles."""
+from contextlib import closing
 import json
+import sqlite3
 from pathlib import Path
 import subprocess
 import tempfile
@@ -61,3 +63,23 @@ class PackageTests(unittest.TestCase):
             "https://creativecommons.org/licenses/by/4.0/",
         ):
             self.assertIn(notice, credits)
+
+    def test_grammar_credits_and_metadata_when_packaged(self):
+        path = RESOURCES / "WordInfo.sqlite3"
+        if not path.exists():
+            self.skipTest("Bundled WordInfo is an untracked build artifact")
+        with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
+            version, = db.execute("PRAGMA user_version").fetchone()
+            if version == 1:
+                self.skipTest("Legacy WordInfo has no grammar")
+            self.assertEqual(version, 2)
+            metadata = dict(db.execute("SELECT key,value FROM metadata"))
+        sources = json.loads((SCRIPTS / "wordinfo/sources.json").read_text())
+        for key, source in sources.items():
+            for field in ("version", "url", "notice", "sha256"):
+                self.assertEqual(metadata[f"{key}_{field}"], source[field])
+        self.assertEqual(metadata["kaikki_filtered_sha256"], sources["kaikki"]["filtered_sha256"])
+        credits = (RESOURCES / "WordInfoCredits.txt").read_text(encoding="utf-8")
+        for phrase in ("NFC normalization", "parts of speech", "der, die and das",
+                       "nominative singular", "page history", "entry.grammar_title"):
+            self.assertIn(phrase, credits)

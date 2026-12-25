@@ -1,6 +1,7 @@
 -- Synthetic data. IDs deliberately disagree with display order.
 INSERT INTO metadata VALUES ('dictionary_sha256','fixture');
-INSERT INTO entry VALUES (1,'de','Bank'), (2,'en','bank'), (3,'de','Sitzbank');
+INSERT INTO entry(id,lang,headword) VALUES (1,'de','Bank'), (2,'en','bank'), (3,'de','Sitzbank');
+UPDATE entry SET pos='noun', article='die' WHERE id=1;
 INSERT INTO meaning VALUES (10,NULL), (11,NULL), (12,'money');
 INSERT INTO entry_group VALUES (1,2,10), (1,1,11), (2,1,12), (3,1,11);
 INSERT INTO term VALUES
