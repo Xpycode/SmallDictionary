@@ -216,6 +216,32 @@ final class LookupViewModel {
 
     // MARK: - Query pipeline
 
+    @ObservationIgnored private var lastSavedMissGeneration: UInt64?
+
+    func refreshAfterMissSave(_ miss: PersonalMiss, entry: PersonalDictionaryEntry) {
+        guard lastSavedMissGeneration != miss.generation else { return }
+        lastSavedMissGeneration = miss.generation
+        if currentMiss == miss {
+            if entry.headword == trimmedQuery {
+                refreshLookup()
+            } else {
+                query = entry.headword
+            }
+            return
+        }
+
+        // Control-Tab can leave a different search visible or in flight. A
+        // matching page may already have read the store before the save.
+        let variants = Fold.queryVariants(for: trimmedQuery)
+        func matches(_ word: String) -> Bool {
+            let folded = Fold.fold(word)
+            return variants.contains { folded.hasPrefix($0) }
+        }
+        guard matches(entry.headword) || (entry.showInReverse && matches(entry.translation)) else { return }
+        history.retryPending(generation: suggestionGeneration &+ 1)
+        scheduleLookup()
+    }
+
     /// Editor refreshes keep the existing chain but never complete a pending step.
     func refreshLookup() {
         cancelNavigation(generation: suggestionGeneration)

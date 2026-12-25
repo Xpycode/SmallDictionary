@@ -51,6 +51,19 @@ final class LookupHistoryTests: XCTestCase {
         XCTAssertEqual(history.recents, ["A", "B"])
     }
 
+    func testRetryDuringBackCommitsOnlyReplacementGeneration() {
+        var history = LookupHistory()
+        history.stage(.follow(source("A")), query: "B", generation: 1)
+        XCTAssertTrue(history.finish(query: "B", generation: 1, success: true))
+        XCTAssertTrue(history.stage(.back, query: "A", generation: 2))
+        history.retryPending(generation: 3)
+        XCTAssertFalse(history.finish(query: "A", generation: 2, success: true))
+        XCTAssertEqual(history.backDestination, source("A"))
+        XCTAssertTrue(history.finish(query: "A", generation: 3, success: true))
+        XCTAssertNil(history.backDestination)
+        XCTAssertEqual(history.recents, ["A", "B"])
+    }
+
     func testCancellationClearingAndNewSession() {
         var history = LookupHistory()
         history.stage(.follow(source("A")), query: "B", generation: 1)

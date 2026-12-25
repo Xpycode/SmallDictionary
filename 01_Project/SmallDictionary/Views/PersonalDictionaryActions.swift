@@ -44,21 +44,6 @@ extension LookupViewModel {
         return PersonalEditorRequest(entry: draft, isSaved: false, miss: miss)
     }
 
-    func refreshAfterMissSave(_ miss: PersonalMiss, entry: PersonalDictionaryEntry) {
-        guard currentMiss == miss else {
-            // Control-Tab can leave another lookup active. Never switch its spelling.
-            if currentMiss != nil, trimmedQuery == entry.headword || (entry.showInReverse && trimmedQuery == entry.translation) {
-                refreshLookup()
-            }
-            return
-        }
-        if entry.headword == trimmedQuery {
-            refreshLookup()
-        } else {
-            query = entry.headword
-        }
-    }
-
     private var selectedDictionaryResult: LookupResult? {
         guard mode == .translations, let id = selectedTarget?.id else { return nil }
         return results.first { $0.id == id.resultID }

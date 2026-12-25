@@ -1245,6 +1245,67 @@ final class LookupViewModelTests: XCTestCase {
         XCTAssertEqual(model.phase, .results)
     }
 
+    func testMissSaveRefreshesExistingReverseResultsAfterSwitchingToLookup() async throws {
+        let model = try navigationModel([.noMatch, hit("Garten", ["garden"]),
+                                         hit("Garten", ["gardenplot", "garden"])])
+        model.query = "gardenplot"
+        await model.searchTask?.value
+        let miss = try XCTUnwrap(model.currentMiss)
+        model.query = "garten"
+        await model.searchTask?.value
+        let entry = PersonalDictionaryEntry(language: .english, headword: "gardenplot",
+                                            translation: "Garten", showInReverse: true)
+        model.refreshAfterMissSave(miss, entry: entry)
+        await model.searchTask?.value
+        XCTAssertEqual(model.query, "garten")
+        XCTAssertEqual(model.results.first?.translations, ["gardenplot", "garden"])
+    }
+
+    func testOneWayMissSaveLeavesReverseLookupAlone() async throws {
+        let model = try navigationModel([.noMatch, hit("Garten", ["garden"])])
+        model.query = "gardenplot"
+        await model.searchTask?.value
+        let miss = try XCTUnwrap(model.currentMiss)
+        model.query = "garten"
+        await model.searchTask?.value
+        let generation = model.suggestionGeneration
+        model.refreshAfterMissSave(miss, entry: .init(language: .english, headword: "gardenplot",
+                                                       translation: "Garten", showInReverse: false))
+        XCTAssertEqual(model.suggestionGeneration, generation)
+        XCTAssertEqual(model.results.first?.translations, ["garden"])
+    }
+
+    func testMissSaveDuringFollowRejectsOldSnapshotAndPreservesBack() async throws {
+        let gate = ScriptedSleeper()
+        let pages = NavigationPages([.noMatch, hit("garden", ["Garten"]),
+                                     hit("Garten", ["garden"]), hit("Garten", ["gardenplot", "garden"])])
+        let model = LookupViewModel(store: try DictionaryStore(databaseURL: fixtureURL),
+            pasteboard: .withUniqueName(), sleep: { _ in }, lookup: { query in
+                let page = await pages.next()
+                if query == "Garten", page.results.first?.translations == ["garden"] {
+                    try! await gate.sleepOnce(.zero)
+                }
+                return page
+            })
+        model.query = "gardenplot"
+        await model.searchTask?.value
+        let miss = try XCTUnwrap(model.currentMiss)
+        model.query = "garden"
+        await model.searchTask?.value
+        guard model.lookUpSelectedWord() else { return XCTFail("Expected to follow Garten") }
+        let old = model.searchTask
+        await gate.waitForRequests(1)
+        let entry = PersonalDictionaryEntry(language: .english, headword: "gardenplot",
+                                            translation: "Garten", showInReverse: true)
+        model.refreshAfterMissSave(miss, entry: entry)
+        gate.releaseAll()
+        await old?.value
+        await model.searchTask?.value
+        XCTAssertEqual(model.results.first?.translations, ["gardenplot", "garden"])
+        XCTAssertTrue(model.canGoBack)
+        XCTAssertEqual(model.recents, ["Garten", "garden"])
+    }
+
     func testMissLayoutSharesMeasuredHeightAboveSuggestions() {
         let wide = MissRowLayout(width: 608, message: "No matches for “Hauss”", showsAdd: true)
         let narrow = MissRowLayout(width: 400, message: "No matches for “Hauss”", showsAdd: true)

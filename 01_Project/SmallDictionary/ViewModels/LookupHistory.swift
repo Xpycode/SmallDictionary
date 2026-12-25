@@ -113,6 +113,14 @@ struct LookupHistory: Sendable {
         return true
     }
 
+    /// Requery the same destination after a save without losing the staged
+    /// Back or follow action. Only the replacement page may commit it.
+    mutating func retryPending(generation: UInt64) {
+        guard let attempt = pending, generation > attempt.generation else { return }
+        pending = (attempt.action, attempt.query, generation)
+        lastStagedGeneration = generation
+    }
+
     /// Call once results have settled, including any required mode restoration.
     /// A matching miss or failure consumes the attempt without changing either list.
     @discardableResult
