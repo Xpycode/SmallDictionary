@@ -138,9 +138,7 @@ All six [usability fixes](plans/2026-12-17-ash-follow-ups.md) passed integrated 
 
 - The v1.1 feedback and support links moved to [SL1 and SL3](plans/2026-12-17-ash-support-links.md).
 - [ ] [v1.1] Investigate [Launch at Login on signed build 1101](sessions/2026-12-17.md#build-1101).
-  The user reproduced the disabled control on installed build 1102. The running executable was confirmed at `/Applications/æsh.app/Contents/MacOS/æsh`. The current .notFound branch prevents an explicit registration attempt. Investigate that branch in an isolated test account and
-  isolate any duplicate app registrations before attributing a cause. Verify changes
-  only in an authorized test account. Leave the user's login items unchanged.
+  The user reproduced the disabled control on installed build 1102. The running executable was confirmed at `/Applications/æsh.app/Contents/MacOS/æsh`. [Local review build](sessions/2026-12-25.md#login-and-lookup-review) passed user-operated registration and removal from a missing record. The Debug item is off. Verify a fresh signed build in an authorized isolated account. Check for duplicate registrations, first enable, approval, disable and the resulting app path. Leave the user’s login items unchanged.
 - [ ] [v1.1] Write release notes covering the rename and new features.
 - [ ] [v1.1] Refresh screenshots for the accepted æsh design.
 

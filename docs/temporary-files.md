@@ -39,3 +39,5 @@ Retain these validation logs through review of the lookup changes.
 - M1-Max.fritz.box · `/Users/sim/ProgrammingProjects/1-macOS/SmallDictionary/04_Exports/PolishWave4` — Retain Debug products, staged sources, hashes, patch and logs through integrated acceptance. Debug/Build/Intermediates.noindex and Debug/ModuleCache.noindex are idle and regenerable via staged B. PolishChecks retains H results.
 
 - M1-Max.fritz.box · `/Users/sim/ProgrammingProjects/1-macOS/SmallDictionary/04_Exports/PolishWave5` — Retain Debug products, staged sources, hashes, patch and evidence through acceptance and integration commit. Debug/Build/Intermediates.noindex and Debug/ModuleCache.noindex are regenerable with staged B. PolishChecks retains Wave 5 test logs.
+
+- M1-Max.fritz.box · `/Users/sim/ProgrammingProjects/1-macOS/SmallDictionary/04_Exports/LoginReview` — Retain Debug products, staged inputs, patch, commands, logs and receipts through review and isolated verification. PolishChecks holds hostless results. Debug intermediates are regenerable via run.sh B.

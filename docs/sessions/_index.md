@@ -2,7 +2,7 @@
 
 | Date | Session | Focus |
 |------|---------|-------|
-| [2026-12-25](2026-12-25.md) | Wave 5 integration | Updated Help. 294 Swift and 33 staged Python tests passed. User passed all five Debug checks. App committed locally. Signed and extended checks remain. |
+| [2026-12-25](2026-12-25.md) | Wave 5 integration | Updated Help. 294 Swift and 33 staged Python tests passed. User passed all five Debug checks. Pushed Wave 5. Login and reverse lookup fixes passed 300 tests. Debug registration and removal passed. Signed and extended checks remain. |
 | [2026-12-24](2026-12-24.md) | Personal Dictionary manual handoff | First bilingual save and lookup await user confirmation. |
 | [2026-12-21](2026-12-21.md) | Stable lookup while typing | User passed the layout fix. Personal Dictionary helper acceptance remains next. |
 | [2026-12-20](2026-12-20.md) | [Havarie and translation coverage](2026-12-20.md#progress) | Added the Personal Dictionary and verified offline persistence. Debug editor acceptance and signed 1102 checks await the helper login. Translation audit and DMG verification recorded. |
