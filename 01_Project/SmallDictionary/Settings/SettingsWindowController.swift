@@ -105,8 +105,7 @@ final class SettingsWindowController: NSObject {
     /// by default, and the in-window hotkey recorder's local key-down monitor
     /// only fires while this window is key.
     func show() {
-        let window = self.window ?? makeWindow()
-        self.window = window
+        let window = prepareWindow()
 
         if window.isMiniaturized { window.deminiaturize(nil) }
         window.makeKeyAndOrderFront(nil)
@@ -166,7 +165,27 @@ final class SettingsWindowController: NSObject {
 
     // MARK: - Window construction
 
-    private func makeWindow() -> SettingsWindow {
+    // Keep creation separate from activation for offscreen layout and focus checks.
+    func prepareWindow(service: LaunchAtLogin? = nil) -> NSWindow {
+        if let window { return window }
+        let created = makeWindow(service: service ?? loginService())
+        window = created
+        return created
+    }
+
+    static func resize(_ window: NSWindow, from current: SettingsPage, to next: SettingsPage) {
+        // Preserve the user's extra height and anchor the title bar on page changes.
+        let frame = window.frame
+        var content = window.contentRect(forFrameRect: frame)
+        let extra = max(0, content.height - current.minimumSize.height)
+        content.size.height = next.minimumSize.height + extra
+        var target = window.frameRect(forContentRect: content)
+        target.origin.y = frame.maxY - target.height
+        window.contentMinSize = next.minimumSize
+        window.setFrame(target, display: window.isVisible)
+    }
+
+    private func makeWindow(service: LaunchAtLogin) -> SettingsWindow {
         let window = SettingsWindow(
             contentRect: NSRect(origin: .zero, size: SettingsView.initialSize),
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
@@ -187,13 +206,14 @@ final class SettingsWindowController: NSObject {
         window.onHelp = onHelp
 
         let hostingView = NSHostingView(rootView: SettingsView(
-            loginService: loginService(),
+            loginService: service,
             supportActions: makeSupportActions(),
             onHelp: onHelp,
             onRestart: Self.restart,
             onQuit: { NSApp.terminate(nil) }
         ))
         // Track the window as it resizes so the SwiftUI content fills the frame.
+        hostingView.sizingOptions = [.minSize]
         hostingView.autoresizingMask = [.width, .height]
         window.contentView = hostingView
 

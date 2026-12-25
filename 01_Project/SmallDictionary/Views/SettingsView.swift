@@ -12,10 +12,50 @@ import AppKit
 // lives in HotKeyRecorderView, the reset button in AppKitButton below. Static
 // text is plain SwiftUI.
 
+enum SettingsPage: Int, CaseIterable {
+    case general, about
+
+    var title: String { self == .general ? "General" : "About & Support" }
+    var minimumSize: NSSize { NSSize(width: 480, height: self == .general ? 400 : 500) }
+}
+
+private struct SettingsPageControl: NSViewRepresentable {
+    @Binding var page: SettingsPage
+
+    func makeCoordinator() -> Coordinator { Coordinator(page: $page) }
+
+    func makeNSView(context: Context) -> NSSegmentedControl {
+        let control = NSSegmentedControl(labels: SettingsPage.allCases.map(\.title),
+            trackingMode: .selectOne, target: context.coordinator, action: #selector(Coordinator.selectPage(_:)))
+        control.setAccessibilityLabel("Settings page")
+        return control
+    }
+
+    func updateNSView(_ control: NSSegmentedControl, context: Context) {
+        control.selectedSegment = page.rawValue
+        control.setAccessibilityValue(page.title)
+    }
+
+    @MainActor final class Coordinator: NSObject {
+        let page: Binding<SettingsPage>
+        init(page: Binding<SettingsPage>) { self.page = page }
+
+        @objc func selectPage(_ control: NSSegmentedControl) {
+            guard let next = SettingsPage(rawValue: control.selectedSegment), next != page.wrappedValue else { return }
+            if let window = control.window {
+                (window.firstResponder as? ShortcutRecorderField)?.cancelRecording()
+                window.makeFirstResponder(control)
+                SettingsWindowController.resize(window, from: page.wrappedValue, to: next)
+            }
+            page.wrappedValue = next
+        }
+    }
+}
+
 struct SettingsView: View {
-    static let minimumSize = NSSize(width: 480, height: 645)
-    /// First-open size; `SettingsWindowController` and the preview read it too.
-    static let initialSize = NSSize(width: 520, height: 675)
+    static let minimumSize = SettingsPage.general.minimumSize
+    static let initialSize = NSSize(width: 520, height: 430)
+    @State private var page: SettingsPage = .general
     let loginService: LaunchAtLogin
     let supportActions: SupportActions
     let onHelp: () -> Void
@@ -23,7 +63,35 @@ struct SettingsView: View {
     let onQuit: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
+        VStack(alignment: .leading, spacing: 16) {
+            SettingsPageControl(page: $page)
+                .fixedSize()
+                .frame(maxWidth: .infinity)
+            switch page {
+            case .general:
+                general
+                Spacer(minLength: 0)
+            case .about:
+                AboutView()
+                SupportActionsView(actions: supportActions)
+            }
+            Divider()
+            HStack(spacing: 10) {
+                Spacer(minLength: 0)
+                AppKitButton(title: "Help", onClick: onHelp)
+                    .help("Open offline Help (Command-Shift-Question Mark)")
+                AppKitButton(title: "Restart", onClick: onRestart)
+                AppKitButton(title: "Quit", onClick: onQuit)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .frame(minWidth: page.minimumSize.width, minHeight: page.minimumSize.height)
+    }
+
+    private var general: some View {
+        VStack(alignment: .leading, spacing: 16) {
             shortcutSection
 
             HStack(spacing: 10) {
@@ -46,25 +114,7 @@ struct SettingsView: View {
             }
 
             LaunchAtLoginView(service: loginService)
-
-            Divider()
-
-            AboutView()
-
-            SupportActionsView(actions: supportActions)
-
-            HStack(spacing: 10) {
-                Spacer(minLength: 0)
-                AppKitButton(title: "Help", onClick: onHelp)
-                    .help("Open offline Help (Command-Shift-Question Mark)")
-                AppKitButton(title: "Restart", onClick: onRestart)
-                AppKitButton(title: "Quit", onClick: onQuit)
-            }
-            .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .frame(minWidth: Self.minimumSize.width, minHeight: Self.minimumSize.height)
     }
 
     // MARK: - Shortcut section
