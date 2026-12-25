@@ -55,10 +55,9 @@ actor LaunchAtLogin {
                          message: "Move æsh to Applications and reopen it to change this setting.")
         }
         switch status {
-        case .notFound:
-            return State(isChecked: false, canChange: false,
-                         message: "macOS couldn’t find æsh. Reopen it from Applications and try again.")
-        case .enabled, .notRegistered:
+        case .enabled, .notRegistered, .notFound:
+            // macOS can return notFound for a missing background task record.
+            // Allow an explicit first registration and verify its result below.
             return State(isChecked: checked, canChange: true, message: nil)
         case .requiresApproval:
             return State(isChecked: true, canChange: true,

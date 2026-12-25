@@ -54,13 +54,42 @@ final class LaunchAtLoginTests: XCTestCase {
         XCTAssertTrue(fake.changes.isEmpty)
     }
 
-    func testMissingServiceDisablesChanges() async {
+    func testMissingRecordAllowsOnlyExplicitRegistration() async {
         let fake = Fake(.notFound)
-        let service = fake.service()
-        let missing = await service.setEnabled(true)
-        XCTAssertFalse(missing.canChange)
-        XCTAssertNotNil(missing.message)
+        let service = fake.service(path: "/Applications/æsh.app")
+        let initial = await service.state()
+        XCTAssertEqual(initial, .init(isChecked: false, canChange: true, message: nil))
+        _ = await service.setEnabled(false)
         XCTAssertTrue(fake.changes.isEmpty)
+        let enabled = await service.setEnabled(true)
+        XCTAssertEqual(enabled, .init(isChecked: true, canChange: true, message: nil))
+        _ = await service.setEnabled(true)
+        XCTAssertEqual(fake.changes, [true])
+    }
+
+    func testMissingRecordAfterAttemptNeverClaimsSuccessOrRetriesAutomatically() async {
+        for fails in [false, true] {
+            let fake = Fake(.notFound)
+            let service = fake.service(path: "/Applications/æsh.app", afterChange: .notFound, fails: fails)
+            let result = await service.setEnabled(true)
+            XCTAssertFalse(result.isChecked)
+            XCTAssertTrue(result.canChange)
+            XCTAssertTrue(result.message?.contains("System Settings") == true)
+            _ = await service.state()
+            XCTAssertEqual(fake.changes, [true])
+        }
+    }
+
+    func testMissingRecordStillRespectsLocationAndApproval() async {
+        let fake = Fake(.notFound)
+        let blocked = await fake.service(writable: false).setEnabled(true)
+        XCTAssertFalse(blocked.canChange)
+        XCTAssertTrue(fake.changes.isEmpty)
+        let service = fake.service(path: "/Applications/æsh.app", afterChange: .requiresApproval, fails: true)
+        let pending = await service.setEnabled(true)
+        XCTAssertTrue(pending.isChecked)
+        XCTAssertTrue(pending.message?.contains("System Settings") == true)
+        XCTAssertEqual(fake.changes, [true])
     }
 
     func testExplicitChangesAreIdempotent() async {
