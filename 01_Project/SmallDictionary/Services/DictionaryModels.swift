@@ -27,6 +27,8 @@ struct LookupResult: Sendable, Equatable {
     /// Relative importance (frequency-derived). `nil` when NULL.
     let relImportance: Double?
     var personalEntries: [String: PersonalDictionaryEntry] = [:]
+    /// Optional display metadata for this exact language and spelling.
+    var grammar: WordInfo.Grammar? = nil
 }
 
 /// WikDict's compact translation lists omit usage regions. Match whole German

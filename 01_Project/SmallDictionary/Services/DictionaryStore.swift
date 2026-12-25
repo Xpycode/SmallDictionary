@@ -236,6 +236,7 @@ actor DictionaryStore {
     }
 
     private let personalStore: PersonalDictionaryStore?
+    private let grammarProvider: (any GrammarProviding)?
     private let backend: Backend
     private let suggestionConfiguration: SuggestionWorkConfiguration
     private let resultLimit: Int
@@ -261,10 +262,12 @@ actor DictionaryStore {
         resultLimit: Int = DictionaryStore.defaultResultLimit,
         substringFallbackThreshold: Int = DictionaryStore.defaultSubstringFallbackThreshold,
         suggestionConfiguration: SuggestionWorkConfiguration = .init(),
-        personalStore: PersonalDictionaryStore? = nil
+        personalStore: PersonalDictionaryStore? = nil,
+        grammarProvider: (any GrammarProviding)? = nil
     ) {
         self.backend = Self.makeBackend(at: databaseURL)
         self.personalStore = personalStore
+        self.grammarProvider = grammarProvider
         self.suggestionConfiguration = suggestionConfiguration
         self.resultLimit = max(1, resultLimit)
         self.substringFallbackThreshold = max(0, substringFallbackThreshold)
@@ -274,8 +277,7 @@ actor DictionaryStore {
     /// Bundle.main). When the resource is absent (e.g. inside the unit-test
     /// host) the store is created in the `.databaseUnavailable` state.
     ///
-    /// Wiring this into the app is a later task's job; this initializer only
-    /// locates the resource.
+    /// Missing supplemental data simply leaves grammar labels absent.
     ///
     /// - Note: Deliberately a designated (not convenience) initializer —
     ///   actors do not support convenience initializers.
@@ -293,6 +295,8 @@ actor DictionaryStore {
             Self.logger.error("Dictionary.sqlite3 was not found in the main bundle.")
             self.backend = .unavailable
         }
+        self.grammarProvider = Bundle.main.url(forResource: "WordInfo", withExtension: "sqlite3")
+            .map { WordInfoStore(databaseURL: $0) }
         self.personalStore = personalStore
         self.suggestionConfiguration = suggestionConfiguration
         self.resultLimit = max(1, resultLimit)
@@ -468,6 +472,26 @@ actor DictionaryStore {
                 catch { Self.logger.debug("Spelling suggestion deadline expired."); return .noMatch }
                 Self.logger.error("Spelling suggestion lookup failed: \(String(describing: error))")
                 return .databaseUnavailable
+            }
+        }
+        // The overlay and tiers already deduplicated by language and spelling.
+        // Read only the capped page, after releasing the SQLite progress handler.
+        guard !Task.isCancelled, !page.isCancelled else { return .cancelled }
+        if let grammarProvider, !page.results.isEmpty {
+            let keys = page.results.map { WordInfo.Key(language: $0.lang, headword: $0.headword) }
+            do {
+                let labels = try await grammarProvider.grammar(for: keys)
+                try Task.checkCancellation()
+                var results = page.results
+                for index in results.indices {
+                    results[index].grammar = labels[keys[index]]
+                }
+                page = .loaded(results)
+            } catch is CancellationError {
+                return .cancelled
+            } catch {
+                guard !Task.isCancelled else { return .cancelled }
+                Self.logger.error("Grammar unavailable. Returning dictionary results without labels.")
             }
         }
         page.personalDictionaryWarning = warning

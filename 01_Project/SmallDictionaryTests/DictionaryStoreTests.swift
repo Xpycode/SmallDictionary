@@ -357,3 +357,135 @@ final class DictionaryStoreTests: XCTestCase {
         XCTAssertEqual(page.results.map(\.headword), hausHeadwords)
     }
 }
+
+extension DictionaryStoreTests {
+    private actor GrammarFixture: GrammarProviding {
+        var requests: [[WordInfo.Key]] = []
+
+        func grammar(for keys: [WordInfo.Key]) async throws -> [WordInfo.Key: WordInfo.Grammar] {
+            requests.append(keys)
+            return [
+                .init(language: .german, headword: "übersetzen"): .init(partOfSpeech: .verb, article: nil),
+                .init(language: .german, headword: "Übersetzen"): .init(partOfSpeech: .noun, article: nil),
+                .init(language: .german, headword: "Haus"): .init(partOfSpeech: .noun, article: .das),
+                .init(language: .german, headword: "häuslich"): .init(partOfSpeech: .adjective, article: nil)
+            ]
+        }
+    }
+
+    func testGrammarBatchesOnlyFinalRowsAndPreservesRankingAcrossQueries() async throws {
+        let reader = GrammarFixture()
+        let store = DictionaryStore(databaseURL: try fixtureURL, resultLimit: 3, grammarProvider: reader)
+        let baseline = DictionaryStore(databaseURL: try fixtureURL, resultLimit: 3)
+        var requests: [[WordInfo.Key]] = []
+        for query in ["Haus", "Hau"] {
+            var expected = await baseline.lookup(query).results
+            let page = await store.lookup(query)
+            requests.append(expected.map { WordInfo.Key(language: $0.lang, headword: $0.headword) })
+            for index in expected.indices {
+                switch expected[index].headword {
+                case "Haus": expected[index].grammar = .init(partOfSpeech: .noun, article: .das)
+                case "häuslich": expected[index].grammar = .init(partOfSpeech: .adjective, article: nil)
+                default: break
+                }
+            }
+            XCTAssertEqual(page.results, expected)
+        }
+        _ = await store.lookup("qqqqzzzz")
+        let recorded = await reader.requests
+        XCTAssertEqual(recorded, requests)
+    }
+
+    func testGrammarUsesExactCaseAndLanguageAfterPersonalMerge() async throws {
+        let url = temporaryDatabaseURL
+        let personal = PersonalDictionaryStore(databaseURL: url)
+        defer { remove(url.path) }
+        for word in ["übersetzen", "Übersetzen"] {
+            try await personal.save(.init(language: .german, headword: word, translation: "translate"))
+        }
+        try await personal.save(.init(language: .english, headword: "Übersetzen", translation: "example"))
+        let reader = GrammarFixture()
+        let store = DictionaryStore(databaseURL: try fixtureURL, personalStore: personal, grammarProvider: reader)
+        let page = await store.lookup("uebersetzen")
+        XCTAssertEqual(page.results.map(\.grammar), [
+            nil, .init(partOfSpeech: .noun, article: nil), .init(partOfSpeech: .verb, article: nil)
+        ])
+        XCTAssertTrue(page.results.allSatisfy { !$0.personalEntries.isEmpty })
+        let recorded = await reader.requests
+        XCTAssertEqual(recorded, [[
+            .init(language: .english, headword: "Übersetzen"),
+            .init(language: .german, headword: "Übersetzen"),
+            .init(language: .german, headword: "übersetzen")
+        ]])
+    }
+
+    func testMissingGrammarPreservesPersonalWarningAndResults() async throws {
+        let folder = temporaryDatabaseURL
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        defer { remove(folder.path) }
+        let store = DictionaryStore(databaseURL: try fixtureURL,
+                                    personalStore: PersonalDictionaryStore(databaseURL: folder),
+                                    grammarProvider: WordInfoStore(databaseURL: nil))
+        let page = await store.lookup("haus")
+        XCTAssertNotNil(page.personalDictionaryWarning)
+        XCTAssertEqual(page.results.map(\.headword), hausHeadwords)
+        XCTAssertTrue(page.results.allSatisfy { $0.grammar == nil })
+    }
+
+    func testCancellationDuringGrammarDiscardsWholePage() async throws {
+        struct CancellingReader: GrammarProviding {
+            func grammar(for keys: [WordInfo.Key]) async throws -> [WordInfo.Key: WordInfo.Grammar] {
+                withUnsafeCurrentTask { $0?.cancel() }
+                return [:]
+            }
+        }
+        let store = DictionaryStore(databaseURL: try fixtureURL, grammarProvider: CancellingReader())
+        let page = await Task { await store.lookup("haus") }.value
+        XCTAssertEqual(page, .cancelled)
+    }
+
+    /// Opt in only with the isolated U7 candidate and matching amended dictionary.
+    func testStagedGrammarCoverageAndFullPageTiming() async throws {
+        guard let path = ProcessInfo.processInfo.environment["SMALL_DICTIONARY_STAGED_RESOURCES"] else {
+            throw XCTSkip("No staged grammar candidate configured.")
+        }
+        let folder = URL(fileURLWithPath: path, isDirectory: true)
+        let dictionary = folder.appending(path: "Dictionary.sqlite3")
+        let reader = WordInfoStore(databaseURL: folder.appending(path: "WordInfo.sqlite3"))
+        let baseline = DictionaryStore(databaseURL: dictionary)
+        let store = DictionaryStore(databaseURL: dictionary, grammarProvider: reader)
+        let samples: [(DictionaryLanguage, String, WordInfo.PartOfSpeech?, WordInfo.Article?)] = [
+            (.german, "übersetzen", .verb, nil), (.german, "Übersetzen", .noun, nil),
+            (.german, "Eltern", .noun, nil), (.german, "Bank", .noun, .die),
+            (.german, "Fernweh", .noun, .das), (.german, "Haus", nil, nil),
+            (.german, "Band", nil, nil), (.english, "bank", nil, nil)
+        ]
+        for (language, word, pos, article) in samples {
+            let page = await store.lookup(word)
+            let row = try XCTUnwrap(page.results.first { $0.lang == language && $0.headword == word }, word)
+            XCTAssertEqual(row.grammar?.partOfSpeech, pos, word)
+            XCTAssertEqual(row.grammar?.article, article, word)
+            print("U9 \(language.rawValue) \(word) POS=\(row.grammar?.partOfSpeech.rawValue ?? "-") article=\(row.grammar?.article?.rawValue ?? "-")")
+        }
+
+        let query = "aus"
+        let plain = await baseline.lookup(query)
+        let labeled = await store.lookup(query)
+        XCTAssertEqual(plain.results.count, DictionaryStore.defaultResultLimit)
+        var rows = labeled.results
+        for index in rows.indices { rows[index].grammar = nil }
+        XCTAssertEqual(rows, plain.results)
+        let labels = labeled.results.compactMap(\.grammar)
+        XCTAssertFalse(labels.isEmpty)
+        print("U9 \(query) rows=\(rows.count) POS=\(labels.count) articles=\(labels.compactMap(\.article).count)")
+
+        let clock = ContinuousClock()
+        var without: [Duration] = []
+        var withGrammar: [Duration] = []
+        for _ in 0..<51 {
+            without.append(await clock.measure { _ = await baseline.lookup(query) })
+            withGrammar.append(await clock.measure { _ = await store.lookup(query) })
+        }
+        print("U9 median of 51 warm full pages without=\(without.sorted()[25]) with=\(withGrammar.sorted()[25])")
+    }
+}
