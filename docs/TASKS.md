@@ -2,8 +2,11 @@
 
 ## Active plan
 
-[Plan 1: feedback, tip and release-notes links](plans/2026-12-17-ash-support-links.md) · 3/5. SL1–SL3
-are done. SL4 (offline proof and review) is ready. [Plan 2: Sparkle updates](plans/2026-12-17-ash-updates.md)
+[Lookup and Settings refinements](plans/2026-12-25-lookup-polish.md) · Wave 5 automated and user Debug checklist passed. Signed and extended checks remain open. Keep the candidate isolated through integration.
+
+## Separate release work
+
+[Plan 1: feedback, tip and release-notes links](plans/2026-12-17-ash-support-links.md) · 4/5. SL1–SL4 are complete. Website verification and build 1102 packaging passed. SL5 signed acceptance remains open. [Plan 2: Sparkle updates](plans/2026-12-17-ash-updates.md)
 is deferred until Plan 1 is integrated, the network exception is approved and LaunchAway passes its signed update test.
 
 ## Completed plans
@@ -117,6 +120,16 @@ The approved 608 × 68 pt design is implemented in both appearances. The user li
 
 ## Backlog
 
+### Personal Dictionary
+
+[Implemented in Debug](plans/2026-12-20-personal-dictionary.md). Helper verification of the editor and upgrade flow remains open.
+
+### Offline translation audit
+
+- [ ] Review the missing German contraction `übers` (über das) for the next data audit. The [December 25 check](sessions/2026-12-25.md#progress) found no exact entry. Verify context and translation before adding anything.
+
+- [x] Compared both directions of the bundled German–English dictionary offline. [Counts, reviewed examples and Havarie context check](sessions/2026-12-20.md#completed-translation-audit).
+
 ### v1.1 follow-ups from the [ship audit](sessions/2026-12-16.md#ship-audit)
 
 All six [usability fixes](plans/2026-12-17-ash-follow-ups.md) passed integrated checks.
@@ -125,7 +138,7 @@ All six [usability fixes](plans/2026-12-17-ash-follow-ups.md) passed integrated 
 
 - The v1.1 feedback and support links moved to [SL1 and SL3](plans/2026-12-17-ash-support-links.md).
 - [ ] [v1.1] Investigate [Launch at Login on signed build 1101](sessions/2026-12-17.md#build-1101).
-  Compare the helper’s per-user Applications folder with a standard installation and
+  The user reproduced the disabled control on installed build 1102. The running executable was confirmed at `/Applications/æsh.app/Contents/MacOS/æsh`. The current .notFound branch prevents an explicit registration attempt. Investigate that branch in an isolated test account and
   isolate any duplicate app registrations before attributing a cause. Verify changes
   only in an authorized test account. Leave the user's login items unchanged.
 - [ ] [v1.1] Write release notes covering the rename and new features.
@@ -192,3 +205,5 @@ All v1 backlog items from the spec are now plan tasks (2.1 data pipeline, 2.2 ho
   (`<sup>†</sup>`), wiki remnants (`#Lüderitz (Englisch)`), parenthesized usage hints in
   some headwords. Consider a display-cleanup/filter in the results UI (wave 3.2) if it
   looks bad; ~90 invisible-char cases already fixed by the fold, this is display-only.
+
+- [Count Clock Wise settings proposal](../../_AppsInGeneral/patterns/settings-adoption-briefs.md#smalldictionary--æsh) (2026-12-18, mapped to [U10](plans/2026-12-25-lookup-polish.md)). Compare General and About & Support. Keep the lookup shortcut immediately visible and the dictionary credits and support actions easy to find.

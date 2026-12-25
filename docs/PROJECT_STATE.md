@@ -9,23 +9,27 @@
 ## Now
 - **Phase:** implementation for æsh 1.1. SmallDictionary 1.0.0 remains the public release.
   <!-- Phase changed: 2026-12-17 -->
-- **Focus:** æsh 1.1 adds browser-only feedback, tip and release-notes links ([spec](specs/updates-feedback-tips.md)). In-app updates are deferred.
-- **Execution:** [Plan 1: support links](plans/2026-12-17-ash-support-links.md) · 3/5 · SL1–SL3 done; Settings has the three browser buttons. SL4 (offline proof, review) ready. [Plan 2: Sparkle](plans/2026-12-17-ash-updates.md) deferred. The offline rule stays.
-- **Candidate:** [Notarized 1.1.0 build 1101](sessions/2026-12-17.md#build-1101) includes the Help fix. No updater yet. Build 1100 is preserved.
-- **Open issue:** [Launch at Login](TASKS.md#backlog) remains disabled on the signed helper installation. Cause unknown.
-- **Next:** `/execute` SL4. Gates C (website) and D (signing) block SL5. Run `/check ship` before release.
-- **Repo:** `fix/ash-shortcut-upgrade`, 5 commits not yet pushed. Not merged to main. No publication.
-- **Current handoff:** [Resume after SL3](sessions/2026-12-17.md#resume-after-sl3)
+- **Focus:** Lookup refinements for æsh 1.1. Keep signed 1.1 support links separate. In-app updates remain deferred.
+- **Execution:** [Lookup and Settings refinements](plans/2026-12-25-lookup-polish.md) · 10/11. Wave 5 U11 automated and user Debug checklist passed. Signed baseline and extended checks remain before promotion. No Atlas per user.
+- **Personal Dictionary:** [Personal Dictionary](plans/2026-12-20-personal-dictionary.md) implemented in Debug. PD3 keyboard/focus and PD4 interactive acceptance are pending. The user is testing by hand.
+- **Release:** [Plan 1: support links](plans/2026-12-17-ash-support-links.md) · 4/5 · SL4 verified. Website gate C passed. SL5 packaging passed. Signed interactive acceptance deferred. [Plan 2: Sparkle](plans/2026-12-17-ash-updates.md) deferred. The offline rule stays.
+- **Candidate:** [Notarized 1.1.0 build 1102](sessions/2026-12-17.md#resume-after-notarizing-build-1102) includes the support links. The original DMG was located and reverified on December 20.
+- **Open issue:** [Launch at Login](TASKS.md#backlog) is disabled on the user’s installed build 1102 in /Applications as well as in the helper. The app disables the control on Service Management’s notFound status. The underlying cause is open.
+- **Next:** Complete deferred signed 1102 offline, link and upgrade checks and integrated acceptance for U11. Keep manual bilingual acceptance open. Run `/check ship` before release.
+- **Repo:** `fix/ash-shortcut-upgrade`, tracking `origin/fix/ash-shortcut-upgrade`. Integration commit `7a3cacf` includes the app and tests. Screenshots and build products stay local. Not merged to main. App candidate unpublished.
+- **Current handoff:** [Resume after integration checkpoint](sessions/2026-12-25.md#resume-after-integration-checkpoint)
+- **Settings:** General opens first in Debug. About & Support contains credits and links. User verified both pages. Signed comparison remains open.
 
 ## Recent
-- **2026-12-17:** Added Send Feedback, Leave a Tip and Release Notes buttons to Settings (Plan 1, 3/5). Checked all three in Atlas in light and dark.
-- **2026-12-17:** [Build 1101](sessions/2026-12-17.md#build-1101) passed packaging checks. The login warning persisted in the helper. Planned updates, feedback and tips.
-- **2026-12-17:** [All seven usability tasks passed](plans/2026-12-17-ash-follow-ups.md). Verified Welcome, offline Help and simulated Launch at Login in Atlas.
-- **2026-12-17:** Ship audit passed for build 1100. Verified clearer database errors and About build number in Debug and updated the build guide.
-- **2026-12-17:** [All five release checks passed](plans/2026-12-17-ash-release-readiness.md#release-verification). Verified both dark themes and restored the helper.
+- **2026-12-25:** Split Settings after adding miss editing, grammar labels, Back and Recents. Updated Help and verified the isolated build with 294 hostless tests.
+- **2026-12-21:** User [accepted the lookup layout fix](sessions/2026-12-21.md) while typing “main”.
+- **2026-12-20:** Completed the [translation audit](sessions/2026-12-20.md#completed-translation-audit) on build 1102. Added two reviewed pairs to the next-build dictionary and verified both lookup directions.
+- **2026-12-17:** Build 1102 passed notarization. The user confirmed the login-item issue on the installed app and provided 14 publication screenshots.
+- **2026-12-17:** Added a test that fails if the app ever uses network code. 223 tests pass and the review found no blockers. The helper recorded zero matching network events through Help, returned Haus offline and started no browser.
 
 ## Detail
+- **Publication screenshots (local only):** [14 original PNGs](../03_Screenshots/). Suggested sequence: [Wörterbuch → dictionary](../03_Screenshots/95782C45-CD5F-40A1-B685-0F3D236A33C3.png), [German synonyms](../03_Screenshots/EAA1DEC1-EEC6-492D-8521-BA30F78F387F.png), [word origin](../03_Screenshots/2E845B65-92C0-41B9-92B2-800A2707BAE2.png).
 - [Tasks / Backlog](TASKS.md) · [Decisions](decisions.md) · [Session index](sessions/_index.md)
 - [Earlier plans](../IMPLEMENTATION_PLAN.md) · [Spec: Offline word lookup](specs/offline-word-lookup.md)
 
-*Last updated: 2026-12-17.*
+*Last updated: 2026-12-25.*

@@ -2,10 +2,7 @@
 
 Date: December 17, 2026
 
-Requirements for a later, separately authorized edit of the website source at
-`/Users/sim/ProgrammingProjects/3-Websites/App-Websites/APPS/apps.lucesumbrarum.com`.
-Nothing here has been applied. Button labels are PROPOSED and pending gate A1
-("Release Notes…" recommended; alternative "Check for Updates…").
+Local copy prepared in `/Users/sim/ProgrammingProjects/3-Websites/App-Websites/APPS/apps.lucesumbrarum.com`. Published and verified on December 17, 2026. Version 1.1 uses æsh, with the current 1.0.0 download identified as SmallDictionary. The approved button label is Release Notes….
 
 ## 1. Display name
 
@@ -39,8 +36,7 @@ Content:
 
 - Settings gains Send Feedback…, Leave a Tip and Release Notes… buttons that open your browser.
 - Still fully offline: the app itself makes no network requests.
-- Upgrading from SmallDictionary 1.0.0: install æsh.app, then delete SmallDictionary.app.
-  Both share a bundle ID and would fight over the hotkey and login item.
+- Public copy omits migration instructions. The developer confirmed they are the only previous user.
 
 ## 4. Gate C checks
 

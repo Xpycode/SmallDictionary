@@ -1,6 +1,6 @@
 # Implementation plan for æsh feedback, tip and release-notes links
 
-December 17, 2026 · Plan 1 of 2 · **3/5 complete** · Waves 1–2 done; SL4 is ready.
+December 17, 2026 · Plan 1 of 2 · **4/5 complete** · SL4 verified. Gates C and D passed. Build 1102 is notarized, signed acceptance pending.
 
 ## Goal and scope
 
@@ -113,7 +113,7 @@ Paths start in `01_Project/SmallDictionary`; tests are in `01_Project/SmallDicti
 
 ### Wave 3 — verification
 
-- [ ] **SL4** Integrated Debug verification and offline proof. Dependencies: SL3. Gates: none.
+- [x] **SL4** Integrated Debug verification and offline proof. Dependencies: SL3. Gates: none.
   - **Owns:** new `NetworkGuardTests.swift`, verification notes in the session log.
   - `NetworkGuardTests` scans `01_Project/SmallDictionary/**/*.swift` and fails on `URLSession`,
     `NSURLConnection`, `import Network` or `CFNetwork`. Plan 2 will add the single allowed file.
@@ -129,8 +129,7 @@ Paths start in `01_Project/SmallDictionary`; tests are in `01_Project/SmallDicti
     reuse or overwrite build 1101. Run the signed checks below and the signed offline and upgrade
     checks from [the release-readiness plan](2026-12-17-ash-release-readiness.md#release-verification).
   - Check the live feedback, tip and changelog pages from the signed app without submitting.
-  - Release notes tell people upgrading from SmallDictionary 1.0.0 to delete `SmallDictionary.app`
-    after installing `æsh.app` (same bundle ID: two copies would fight over the hotkey and login item).
+  - The user confirmed they are the only previous user. Omit public migration instructions.
 
 ## Validation commands
 
@@ -167,10 +166,10 @@ bash scripts/release.sh --check-resources "$APP/Contents/Resources"
     compares versions) or **Release Notes…** (recommended: it promises only what it does).
   - Placement: the spec’s spot inside About, under the version and above the credits, or a row in
     `SettingsView` between About and the Help/Restart/Quit row (simpler wiring, credits untouched).
-- **C · Website (blocks SL5).** Apply the copy from SL2’s file under separate authorization: display
+- **C · Website (passed December 17, 2026).** Apply the copy from SL2’s file under separate authorization: display
   name æsh with slug `smalldictionary` kept, changelog lists 1.1.0. Verify the feedback form
   pre-selects æsh and the version, and the tip page shows æsh, without submitting or paying.
-- **D · Signing (blocks SL5).** Scope for one new build number, its notarization submission and
+- **D · Signing (approved and exercised December 17, 2026).** Scope for one new build number, its notarization submission and
   Gatekeeper checks. Build 1101 remains reproducible and untouched.
 - **Separate release issue.** [Launch at Login](../sessions/2026-12-17.md#build-1101) stays
   unavailable in the helper; investigate before release. It does not block SL1–SL4.
@@ -224,3 +223,38 @@ bash scripts/release.sh --check-resources "$APP/Contents/Resources"
   buttons are not in the Tab loop; helper settings were not changed. The shortcut-recorder Tab issue
   stays recorded as before, not re-tested. VoiceOver labels are the button titles (read via accessibility).
 - **Next.** SL4: `NetworkGuardTests`, offline proof in Atlas, full validation and an independent review.
+
+### Wave 3 · December 17, 2026 · SL4 in progress (not complete)
+
+- **Assignment.** Two parallel fresh-context agents: a developer for `NetworkGuardTests` and a
+  quality reviewer for the Plan 1 diff. The coordinator prepared the project and did Atlas.
+- **`NetworkGuardTests` → `6183b06`.** Scans all 40 app Swift files; a synthetic test proves each
+  token fails. `allowedFiles` is reserved for Plan 2.
+- **Validation (fresh `04_Exports/dd-sl4-validate`).** 223 hostless tests, 0 failures; Debug build;
+  `--check-resources` rc 0; `scripts/tests` OK; no `try?`; `git diff --check` clean.
+- **Independent review.** No blockers. Should-fix on the minimum height with the failure row was
+  refuted by `testSettingsMinimumFitsActionsAndCredits` and the SL3 Atlas evidence. Two nits left as is.
+- **Spec case 1 (partial).** Network log stream: zero lines across three helper launches, Welcome,
+  Haus → house and opening Settings. A sanity stream saw 608 lines from the same processes. Help is
+  not opened yet. The offline run uses `sandbox-exec` denying IP for æsh instead of turning Wi-Fi
+  off, which is Mac-wide.
+- **Blocked.** An `uncertain` Atlas press needs `atlas restart`, which waits for the session's own
+  job to end at 15:16 CET. Details and the exact remaining steps:
+  [Resume after SL4 partial](../sessions/2026-12-17.md#resume-after-sl4-partial).
+- **Next.** Finish spec case 1 (Help, sandboxed offline lookup, no browser on startup), clean up the
+  helper, tick SL4. SL5 waits for gates C and D.
+
+
+### Wave 3 · SL4 verification complete
+
+One coordinator ran the remaining checks serially against the same helper executable. The filtered log recorded zero events through Help. Under IP denial the lookup returned Haus and the app inventory showed no browser. Atlas screenshot capture was unavailable. Both jobs exited. [Evidence and next action](../sessions/2026-12-17.md#resume-after-offline-verification).
+
+- Website follow-up: the user authorized local edits and testing. The local roster, navigation, overview and upcoming release notes use æsh. Both navigation checks passed. Atlas accessibility confirmed feedback prefill, the tip name and the upcoming changelog heading. Screenshot capture was busy. Gate C still needs publication and live verification.
+
+- Publication approved and verified. Three public files matched staged bytes after upload. The live feedback form preselected æsh and the test version, the tip page identified æsh and the release notes list 1.1.0 as upcoming. Existing unrelated roster changes were preserved. Gate D is the remaining SL5 prerequisite.
+
+- Gate D approved. Reserved 1.1.0 build 1102 in a new isolated candidate directory before archiving.
+
+- Build 1102 accepted, stapled and verified, including Gatekeeper on the mounted app and DMG and a helper launch with executable hash verification. [Receipt and signed acceptance handoff](../sessions/2026-12-17.md#resume-after-notarizing-build-1102).
+
+- December 20 · SL5 remains 4/5 overall. Recovered the original 1102 image and reverified its checksum, signature, staple and Gatekeeper assessment. The Atlas helper was logged out. Signed interactive acceptance is pending. [Current handoff](../sessions/2026-12-20.md#resume-after-dictionary-corrections).
